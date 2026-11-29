@@ -1,0 +1,107 @@
+# metric_depth_network
+
+Metric monocular depth for **crosswatch** (pedestrian-crossing dashcam footage).
+Fine-tunes **Depth Anything V2 Small** (ViT-S, metric head) on **DDAD** LiDAR depth, and sanity-checks on **PIE**.
+
+| | AbsRel ↓ | δ1 ↑ | RMSE ↓ |
+|---|---|---|---|
+| DA-V2 Small metric (VKITTI) — DDAD val, all 6 cams | 0.857 | 0.212 | 14.84 m |
+| **This repo, `ddad_vits_run1`** | **0.144** | **0.824** | **5.80 m** |
+
+Full analysis, per-camera numbers and the PIE check: [RESULTS.md](RESULTS.md).
+Weights: Hugging Face `DJPAUL25/metric_depth_network` (`ddad_vits_run1/best.pth`).
+
+## What's in this repo
+
+```
+README.md / RESULTS.md
+requirements.txt
+patches/depth_anything_v2_ddad.patch   changes to upstream Depth-Anything-V2 (train.py + new dataset/ddad.py)
+tools/ddad_common.py                   DDAD reader (no dependency on TRI's dgp library)
+tools/prepare_ddad.py                  DDAD -> (image, sparse metric depth) preprocessing
+scripts/setup.sh                       env + upstream code at pinned commits + checkpoints + masks
+scripts/download_pie.sh                PIE videos
+scripts/download_ddad.sh               DDAD download + preprocessing
+scripts/train_ddad_vits.sh             training launcher
+scripts/download_weights.sh            fetch our fine-tuned weights from Hugging Face
+exp/ddad_vits_run1/train.log           full training log of the reported run
+samples/                               PIE frame before/after visualization
+```
+
+Not in git (re-created by the scripts): `.venv/`, `Depth-Anything-V2/`, `PIE/` (+ videos), `checkpoints/`, `data/`.
+
+## Reproduce
+
+Tested on Ubuntu, Python 3.10, 1× NVIDIA L4 (24 GB), 8 CPU, 31 GB RAM. Disk: ~400 GB free for everything
+(DDAD raw 256 GiB + preprocessed 36 GB + PIE 69 GiB). PIE is optional for training.
+
+### 1. Setup (~5 min)
+```bash
+git clone https://github.com/djpaul-dev/metric_depth_network.git crosswatch_metricdepth
+cd crosswatch_metricdepth
+scripts/setup.sh
+```
+This creates `.venv`, clones **Depth-Anything-V2 @ `a561b84`** and applies `patches/depth_anything_v2_ddad.patch`,
+clones **PIE @ `7ffa27b`** and unzips its annotations, downloads the three DA-V2 Small checkpoints
+(`depth_anything_v2_vits.pth`, `..._metric_vkitti_vits.pth`, `..._metric_hypersim_vits.pth`) from the
+`depth-anything` Hugging Face org, and fetches the official DDAD ego-vehicle masks from
+[TRI-ML/vidar](https://github.com/TRI-ML/vidar/tree/main/data/masks/ddad).
+
+### 2. DDAD (~1 h at ~70 MB/s)
+```bash
+scripts/download_ddad.sh
+```
+- Source: `https://tri-ml-public.s3.amazonaws.com/github/DDAD/datasets/DDAD.tar` (275 GB, one tar).
+  It is piped into `tar -x` so the archive itself never hits disk (archive + extracted would not fit on 485 GB).
+- `tools/prepare_ddad.py --watch` runs alongside: tar members arrive one scene at a time, so a scene is processed
+  as soon as the next one starts. Progress: `grep -c " scene " logs/prepare_ddad.log` (200 total).
+- Preprocessing, per sample and per camera (6 cameras: `CAMERA_01` front fx≈2180 px / 48° HFOV,
+  `CAMERA_05..09` surround fx≈1060 px / 85° HFOV, all 1936×1216):
+  - image → 968×608 JPEG (q95)
+  - LiDAR (already in vehicle frame) → camera via calibration extrinsics, intrinsics scaled ×0.5,
+    z-buffered (nearest point per pixel)
+  - ego-vehicle pixels zeroed with the official masks (otherwise the roof LiDAR labels the car's own hood/roof)
+  - saved as uint16 PNG, `depth_m * 256`, 0 = no return (KITTI convention)
+- Split = official `ddad.json`: scenes 000000–000149 train (**75,900** images), 000150–000199 val
+  (every 8th frame per camera → **3,144** images). Lists: `data/ddad_prep/{train,val}.txt`
+  (absolute paths; regenerated on each machine).
+- After preprocessing, `data/ddad/` (raw) can be deleted; training only reads `data/ddad_prep/` (~36 GB).
+- License: DDAD is **CC BY-NC-SA 4.0** (non-commercial).
+
+### 3. PIE (optional, ~12 min at ~100 MB/s)
+```bash
+scripts/download_pie.sh     # 53 videos, ~69 GiB, from data.nvision2.eecs.yorku.ca (Google Drive mirror in PIE/README.md)
+```
+PIE has **no depth ground truth**; it is used for qualitative/geometric checks only. Camera intrinsics are in
+`PIE/camera_params/calibration_data.json` (fx≈1005 px @ 1920×1080, ~87° HFOV, height 1.27 m).
+Frames: `PIE/annotations/split_clips_to_frames.sh` needs `ffmpeg`; `cv2.VideoCapture` also reads the mp4s.
+
+### 4. Train (~6.4 h on an L4)
+```bash
+EXP=ddad_vits_run1 scripts/train_ddad_vits.sh       # env overrides: EPOCHS=5 BS=8 LR=5e-6 WORKERS=6
+tail -f exp/ddad_vits_run1/train.log
+```
+Init from `depth_anything_v2_metric_vkitti_vits.pth` (encoder **and** metric head, `--load-full`), max depth 80 m,
+518×518 random crops, bs 8, AdamW lr 5e-6 (head 10×), poly decay, bf16, 5 epochs.
+Evaluates the starting model first (`--eval-first`), then per-camera metrics after each epoch; saves
+`best.pth` (plain state dict) and `latest.pth` (with optimizer).
+
+Note: on single-GPU VMs where NCCL fails with "Failed to initialize any NET plugin", the launcher already sets
+`NCCL_IB_DISABLE=1 NCCL_NET=Socket`.
+
+### 5. Inference
+```bash
+scripts/download_weights.sh          # or use your own exp/<run>/best.pth
+cd Depth-Anything-V2/metric_depth
+../../.venv/bin/python run.py --encoder vits --max-depth 80 \
+  --load-from ../../exp/ddad_vits_run1/best.pth --img-path <image or dir> --outdir out --save-numpy
+```
+`--save-numpy` writes raw depth in meters (`*_raw_depth_meter.npy`).
+
+## Changes to upstream `train.py`
+`--dataset ddad`, `--train-list/--val-list`, `--load-full`, `--eval-first`, per-camera eval metrics, `--amp` (bf16),
+`--num-workers`, skips batches with <10 valid GT pixels, saves `best.pth`. See the patch for details.
+
+## Licenses
+Depth Anything V2 Small: Apache-2.0. DDAD: CC BY-NC-SA 4.0 — the fine-tuned weights are derived from it,
+so treat them as non-commercial. PIE: see `PIE/LICENSE`.

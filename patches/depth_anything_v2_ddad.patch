@@ -1,0 +1,399 @@
+diff --git a/metric_depth/dataset/ddad.py b/metric_depth/dataset/ddad.py
+new file mode 100644
+index 0000000..c8a934e
+--- /dev/null
++++ b/metric_depth/dataset/ddad.py
+@@ -0,0 +1,55 @@
++import cv2
++import torch
++from torch.utils.data import Dataset
++from torchvision.transforms import Compose
++
++from dataset.transform import Resize, NormalizeImage, PrepareForNet, Crop
++
++
++class DDAD(Dataset):
++    """DDAD preprocessed by tools/prepare_ddad.py: lines 'img_path depth_png_path camera'.
++    Depth PNGs are uint16 meters*256, 0 = no LiDAR return (sparse)."""
++
++    def __init__(self, filelist_path, mode, size=(518, 518), max_depth=80.0):
++        self.mode = mode
++        self.size = size
++        self.max_depth = max_depth
++
++        with open(filelist_path, 'r') as f:
++            self.filelist = [l for l in f.read().splitlines() if l.strip()]
++
++        net_w, net_h = size
++        self.transform = Compose([
++            Resize(
++                width=net_w,
++                height=net_h,
++                resize_target=True if mode == 'train' else False,
++                keep_aspect_ratio=True,
++                ensure_multiple_of=14,
++                resize_method='lower_bound',
++                image_interpolation_method=cv2.INTER_CUBIC,
++            ),
++            NormalizeImage(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
++            PrepareForNet(),
++        ] + ([Crop(size[0])] if self.mode == 'train' else []))
++
++    def __getitem__(self, item):
++        img_path, depth_path, camera = self.filelist[item].split(' ')
++
++        image = cv2.imread(img_path)
++        image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB) / 255.0
++
++        depth = cv2.imread(depth_path, cv2.IMREAD_UNCHANGED).astype('float32') / 256.0
++
++        sample = self.transform({'image': image, 'depth': depth})
++
++        sample['image'] = torch.from_numpy(sample['image'])
++        sample['depth'] = torch.from_numpy(sample['depth'])
++        sample['valid_mask'] = (sample['depth'] > 0) & (sample['depth'] <= self.max_depth)
++        sample['image_path'] = img_path
++        sample['camera'] = camera
++
++        return sample
++
++    def __len__(self):
++        return len(self.filelist)
+diff --git a/metric_depth/train.py b/metric_depth/train.py
+index 9b30427..f95e51b 100644
+--- a/metric_depth/train.py
++++ b/metric_depth/train.py
+@@ -17,6 +17,7 @@ from torch.utils.tensorboard import SummaryWriter
+ from dataset.hypersim import Hypersim
+ from dataset.kitti import KITTI
+ from dataset.vkitti2 import VKITTI2
++from dataset.ddad import DDAD
+ from depth_anything_v2.dpt import DepthAnythingV2
+ from util.dist_helper import setup_distributed
+ from util.loss import SiLogLoss
+@@ -27,7 +28,9 @@ from util.utils import init_log
+ parser = argparse.ArgumentParser(description='Depth Anything V2 for Metric Depth Estimation')
+ 
+ parser.add_argument('--encoder', default='vitl', choices=['vits', 'vitb', 'vitl', 'vitg'])
+-parser.add_argument('--dataset', default='hypersim', choices=['hypersim', 'vkitti'])
++parser.add_argument('--dataset', default='hypersim', choices=['hypersim', 'vkitti', 'ddad'])
++parser.add_argument('--train-list', type=str, default=None, help='override train file list (ddad)')
++parser.add_argument('--val-list', type=str, default=None, help='override val file list (ddad)')
+ parser.add_argument('--img-size', default=518, type=int)
+ parser.add_argument('--min-depth', default=0.001, type=float)
+ parser.add_argument('--max-depth', default=20, type=float)
+@@ -35,50 +38,109 @@ parser.add_argument('--epochs', default=40, type=int)
+ parser.add_argument('--bs', default=2, type=int)
+ parser.add_argument('--lr', default=0.000005, type=float)
+ parser.add_argument('--pretrained-from', type=str)
++parser.add_argument('--load-full', action='store_true',
++                    help='load encoder AND depth head from --pretrained-from (fine-tune an existing metric model); '
++                         'default loads only the encoder, as in the original recipe')
++parser.add_argument('--eval-first', action='store_true', help='evaluate before training (baseline, logged as epoch -1)')
++parser.add_argument('--amp', action='store_true', help='bf16 autocast')
++parser.add_argument('--num-workers', default=4, type=int)
+ parser.add_argument('--save-path', type=str, required=True)
+ parser.add_argument('--local-rank', default=0, type=int)
+ parser.add_argument('--port', default=None, type=int)
+ 
++METRICS = ['d1', 'd2', 'd3', 'abs_rel', 'sq_rel', 'rmse', 'rmse_log', 'log10', 'silog']
++
++
++@torch.no_grad()
++def evaluate(model, valloader, args):
++    """Returns ({metric: mean}, {camera: {metric: mean}}), reduced across ranks."""
++    model.eval()
++    sums, counts = {}, {}
++    for sample in valloader:
++        img, depth, valid_mask = sample['image'].cuda().float(), sample['depth'].cuda()[0], sample['valid_mask'].cuda()[0]
++        with torch.autocast('cuda', dtype=torch.bfloat16, enabled=args.amp):
++            pred = model(img)
++        pred = F.interpolate(pred.float()[:, None], depth.shape[-2:], mode='bilinear', align_corners=True)[0, 0]
++
++        valid_mask = (valid_mask == 1) & (depth >= args.min_depth) & (depth <= args.max_depth)
++        if valid_mask.sum() < 10:
++            continue
++
++        cur = eval_depth(pred[valid_mask], depth[valid_mask])
++        groups = ['all'] + ([sample['camera'][0]] if 'camera' in sample else [])
++        for g in groups:
++            if g not in sums:
++                sums[g] = {k: 0.0 for k in METRICS}
++                counts[g] = 0
++            for k in METRICS:
++                sums[g][k] += float(cur[k])
++            counts[g] += 1
++
++    # reduce across ranks (all ranks see the same camera set since val lists contain every camera)
++    out = {}
++    for g in sorted(sums.keys()):
++        t = torch.tensor([sums[g][k] for k in METRICS] + [counts[g]], dtype=torch.float64).cuda()
++        dist.all_reduce(t)
++        out[g] = {k: (t[i] / t[-1]).item() for i, k in enumerate(METRICS)}
++        out[g]['n'] = int(t[-1].item())
++    model.train()
++    return out
++
++
++def log_results(logger, writer, results, step, tag):
++    logger.info('==========================================================================================')
++    logger.info('[{}] {:>10} {:>6} '.format(tag, 'group', 'n') + ' '.join('{:>8}'.format(k) for k in METRICS))
++    for g, r in results.items():
++        logger.info('[{}] {:>10} {:>6} '.format(tag, g, r['n']) + ' '.join('{:8.3f}'.format(r[k]) for k in METRICS))
++        if writer is not None:
++            prefix = 'eval' if g == 'all' else f'eval_{g}'
++            for k in METRICS:
++                writer.add_scalar(f'{prefix}/{k}', r[k], step)
++    logger.info('==========================================================================================')
++
+ 
+ def main():
+     args = parser.parse_args()
+-    
+-    warnings.simplefilter('ignore', np.RankWarning)
+-    
++
++    warnings.simplefilter('ignore', getattr(np, 'RankWarning', getattr(np.exceptions, 'RankWarning', Warning)))
++
+     logger = init_log('global', logging.INFO)
+     logger.propagate = 0
+-    
++
+     rank, world_size = setup_distributed(port=args.port)
+-    
++
++    writer = None
+     if rank == 0:
+         all_args = {**vars(args), 'ngpus': world_size}
+         logger.info('{}\n'.format(pprint.pformat(all_args)))
+         writer = SummaryWriter(args.save_path)
+-    
++
+     cudnn.enabled = True
+     cudnn.benchmark = True
+-    
++
+     size = (args.img_size, args.img_size)
+     if args.dataset == 'hypersim':
+         trainset = Hypersim('dataset/splits/hypersim/train.txt', 'train', size=size)
+-    elif args.dataset == 'vkitti':
+-        trainset = VKITTI2('dataset/splits/vkitti2/train.txt', 'train', size=size)
+-    else:
+-        raise NotImplementedError
+-    trainsampler = torch.utils.data.distributed.DistributedSampler(trainset)
+-    trainloader = DataLoader(trainset, batch_size=args.bs, pin_memory=True, num_workers=4, drop_last=True, sampler=trainsampler)
+-    
+-    if args.dataset == 'hypersim':
+         valset = Hypersim('dataset/splits/hypersim/val.txt', 'val', size=size)
+     elif args.dataset == 'vkitti':
++        trainset = VKITTI2('dataset/splits/vkitti2/train.txt', 'train', size=size)
+         valset = KITTI('dataset/splits/kitti/val.txt', 'val', size=size)
++    elif args.dataset == 'ddad':
++        trainset = DDAD(args.train_list or 'dataset/splits/ddad/train.txt', 'train', size=size, max_depth=args.max_depth)
++        valset = DDAD(args.val_list or 'dataset/splits/ddad/val.txt', 'val', size=size, max_depth=args.max_depth)
+     else:
+         raise NotImplementedError
+-    valsampler = torch.utils.data.distributed.DistributedSampler(valset)
+-    valloader = DataLoader(valset, batch_size=1, pin_memory=True, num_workers=4, drop_last=True, sampler=valsampler)
+-    
++    trainsampler = torch.utils.data.distributed.DistributedSampler(trainset)
++    trainloader = DataLoader(trainset, batch_size=args.bs, pin_memory=True, num_workers=args.num_workers,
++                             drop_last=True, sampler=trainsampler, persistent_workers=args.num_workers > 0)
++    valsampler = torch.utils.data.distributed.DistributedSampler(valset, shuffle=False)
++    valloader = DataLoader(valset, batch_size=1, pin_memory=True, num_workers=args.num_workers,
++                           drop_last=True, sampler=valsampler)
++    if rank == 0:
++        logger.info(f'train samples: {len(trainset)}, val samples: {len(valset)}, iters/epoch: {len(trainloader)}')
++
+     local_rank = int(os.environ["LOCAL_RANK"])
+-    
++
+     model_configs = {
+         'vits': {'encoder': 'vits', 'features': 64, 'out_channels': [48, 96, 192, 384]},
+         'vitb': {'encoder': 'vitb', 'features': 128, 'out_channels': [96, 192, 384, 768]},
+@@ -86,118 +148,97 @@ def main():
+         'vitg': {'encoder': 'vitg', 'features': 384, 'out_channels': [1536, 1536, 1536, 1536]}
+     }
+     model = DepthAnythingV2(**{**model_configs[args.encoder], 'max_depth': args.max_depth})
+-    
++
+     if args.pretrained_from:
+-        model.load_state_dict({k: v for k, v in torch.load(args.pretrained_from, map_location='cpu').items() if 'pretrained' in k}, strict=False)
+-    
++        sd = torch.load(args.pretrained_from, map_location='cpu')
++        if args.load_full:
++            model.load_state_dict(sd, strict=True)
++            if rank == 0:
++                logger.info(f'loaded full model (encoder + metric head) from {args.pretrained_from}')
++        else:
++            model.load_state_dict({k: v for k, v in sd.items() if 'pretrained' in k}, strict=False)
++            if rank == 0:
++                logger.info(f'loaded encoder only from {args.pretrained_from}')
++
+     model = torch.nn.SyncBatchNorm.convert_sync_batchnorm(model)
+     model.cuda(local_rank)
+     model = torch.nn.parallel.DistributedDataParallel(model, device_ids=[local_rank], broadcast_buffers=False,
+                                                       output_device=local_rank, find_unused_parameters=True)
+-    
++
+     criterion = SiLogLoss().cuda(local_rank)
+-    
++
+     optimizer = AdamW([{'params': [param for name, param in model.named_parameters() if 'pretrained' in name], 'lr': args.lr},
+                        {'params': [param for name, param in model.named_parameters() if 'pretrained' not in name], 'lr': args.lr * 10.0}],
+                       lr=args.lr, betas=(0.9, 0.999), weight_decay=0.01)
+-    
++
+     total_iters = args.epochs * len(trainloader)
+-    
++
+     previous_best = {'d1': 0, 'd2': 0, 'd3': 0, 'abs_rel': 100, 'sq_rel': 100, 'rmse': 100, 'rmse_log': 100, 'log10': 100, 'silog': 100}
+-    
++
++    if args.eval_first:
++        results = evaluate(model, valloader, args)
++        if rank == 0:
++            log_results(logger, writer, results, -1, 'baseline')
++
+     for epoch in range(args.epochs):
+         if rank == 0:
+             logger.info('===========> Epoch: {:}/{:}, d1: {:.3f}, d2: {:.3f}, d3: {:.3f}'.format(epoch, args.epochs, previous_best['d1'], previous_best['d2'], previous_best['d3']))
+             logger.info('===========> Epoch: {:}/{:}, abs_rel: {:.3f}, sq_rel: {:.3f}, rmse: {:.3f}, rmse_log: {:.3f}, '
+                         'log10: {:.3f}, silog: {:.3f}'.format(
+-                            epoch, args.epochs, previous_best['abs_rel'], previous_best['sq_rel'], previous_best['rmse'], 
++                            epoch, args.epochs, previous_best['abs_rel'], previous_best['sq_rel'], previous_best['rmse'],
+                             previous_best['rmse_log'], previous_best['log10'], previous_best['silog']))
+-        
++
+         trainloader.sampler.set_epoch(epoch + 1)
+-        
++
+         model.train()
+-        total_loss = 0
+-        
++
+         for i, sample in enumerate(trainloader):
+             optimizer.zero_grad()
+-            
++
+             img, depth, valid_mask = sample['image'].cuda(), sample['depth'].cuda(), sample['valid_mask'].cuda()
+-            
++
+             if random.random() < 0.5:
+                 img = img.flip(-1)
+                 depth = depth.flip(-1)
+                 valid_mask = valid_mask.flip(-1)
+-            
+-            pred = model(img)
+-            
+-            loss = criterion(pred, depth, (valid_mask == 1) & (depth >= args.min_depth) & (depth <= args.max_depth))
+-            
++
++            mask = (valid_mask == 1) & (depth >= args.min_depth) & (depth <= args.max_depth)
++            if mask.sum() < 10:  # sparse GT: skip crops with (almost) no LiDAR points
++                continue
++
++            with torch.autocast('cuda', dtype=torch.bfloat16, enabled=args.amp):
++                pred = model(img)
++
++            loss = criterion(pred.float(), depth, mask)
++
+             loss.backward()
+             optimizer.step()
+-            
+-            total_loss += loss.item()
+-            
++
+             iters = epoch * len(trainloader) + i
+-            
++
+             lr = args.lr * (1 - iters / total_iters) ** 0.9
+-            
++
+             optimizer.param_groups[0]["lr"] = lr
+             optimizer.param_groups[1]["lr"] = lr * 10.0
+-            
++
+             if rank == 0:
+                 writer.add_scalar('train/loss', loss.item(), iters)
+-            
++
+             if rank == 0 and i % 100 == 0:
+                 logger.info('Iter: {}/{}, LR: {:.7f}, Loss: {:.3f}'.format(i, len(trainloader), optimizer.param_groups[0]['lr'], loss.item()))
+-        
+-        model.eval()
+-        
+-        results = {'d1': torch.tensor([0.0]).cuda(), 'd2': torch.tensor([0.0]).cuda(), 'd3': torch.tensor([0.0]).cuda(), 
+-                   'abs_rel': torch.tensor([0.0]).cuda(), 'sq_rel': torch.tensor([0.0]).cuda(), 'rmse': torch.tensor([0.0]).cuda(), 
+-                   'rmse_log': torch.tensor([0.0]).cuda(), 'log10': torch.tensor([0.0]).cuda(), 'silog': torch.tensor([0.0]).cuda()}
+-        nsamples = torch.tensor([0.0]).cuda()
+-        
+-        for i, sample in enumerate(valloader):
+-            
+-            img, depth, valid_mask = sample['image'].cuda().float(), sample['depth'].cuda()[0], sample['valid_mask'].cuda()[0]
+-            
+-            with torch.no_grad():
+-                pred = model(img)
+-                pred = F.interpolate(pred[:, None], depth.shape[-2:], mode='bilinear', align_corners=True)[0, 0]
+-            
+-            valid_mask = (valid_mask == 1) & (depth >= args.min_depth) & (depth <= args.max_depth)
+-            
+-            if valid_mask.sum() < 10:
+-                continue
+-            
+-            cur_results = eval_depth(pred[valid_mask], depth[valid_mask])
+-            
+-            for k in results.keys():
+-                results[k] += cur_results[k]
+-            nsamples += 1
+-        
+-        torch.distributed.barrier()
+-        
+-        for k in results.keys():
+-            dist.reduce(results[k], dst=0)
+-        dist.reduce(nsamples, dst=0)
+-        
++
++        results = evaluate(model, valloader, args)
++        overall = results['all']
+         if rank == 0:
+-            logger.info('==========================================================================================')
+-            logger.info('{:>8}, {:>8}, {:>8}, {:>8}, {:>8}, {:>8}, {:>8}, {:>8}, {:>8}'.format(*tuple(results.keys())))
+-            logger.info('{:8.3f}, {:8.3f}, {:8.3f}, {:8.3f}, {:8.3f}, {:8.3f}, {:8.3f}, {:8.3f}, {:8.3f}'.format(*tuple([(v / nsamples).item() for v in results.values()])))
+-            logger.info('==========================================================================================')
+-            print()
+-            
+-            for name, metric in results.items():
+-                writer.add_scalar(f'eval/{name}', (metric / nsamples).item(), epoch)
+-        
+-        for k in results.keys():
++            log_results(logger, writer, results, epoch, f'epoch {epoch}')
++
++        improved = overall['abs_rel'] < previous_best['abs_rel']
++        for k in METRICS:
+             if k in ['d1', 'd2', 'd3']:
+-                previous_best[k] = max(previous_best[k], (results[k] / nsamples).item())
++                previous_best[k] = max(previous_best[k], overall[k])
+             else:
+-                previous_best[k] = min(previous_best[k], (results[k] / nsamples).item())
+-        
++                previous_best[k] = min(previous_best[k], overall[k])
++
+         if rank == 0:
+             checkpoint = {
+                 'model': model.state_dict(),
+@@ -206,7 +247,12 @@ def main():
+                 'previous_best': previous_best,
+             }
+             torch.save(checkpoint, os.path.join(args.save_path, 'latest.pth'))
++            if improved:
++                # plain state dict, directly loadable by run.py / DepthAnythingV2.load_state_dict
++                torch.save({k.replace('module.', '', 1): v for k, v in model.state_dict().items()},
++                           os.path.join(args.save_path, 'best.pth'))
++                logger.info(f'saved best.pth (abs_rel {overall["abs_rel"]:.4f})')
+ 
+ 
+ if __name__ == '__main__':
+-    main()
+\ No newline at end of file
++    main()

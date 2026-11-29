@@ -1,0 +1,16 @@
+# environments / upstream code (re-created by scripts/setup.sh)
+.venv/
+Depth-Anything-V2/
+PIE/
+checkpoints/
+# datasets (see README)
+data/
+# weights & large run artifacts (on Hugging Face: DJPAUL25/metric_depth_network)
+*.pth
+*.pt
+exp/**/events.out.tfevents.*
+logs/*.out
+__pycache__/
+*.pyc
+# large sample images
+samples/*.png
