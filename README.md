@@ -9,7 +9,29 @@ Fine-tunes **Depth Anything V2 Small** (ViT-S, metric head) on **DDAD** LiDAR de
 | **This repo, `ddad_vits_run1`** | **0.144** | **0.824** | **5.80 m** |
 
 Full analysis, per-camera numbers and the PIE check: [RESULTS.md](RESULTS.md).
-Weights: Hugging Face `DJPAUL25/metric_depth_network` (`ddad_vits_run1/best.pth`).
+Weights: Hugging Face [`DJPAUL25/metric_depth_network`](https://huggingface.co/DJPAUL25/metric_depth_network) (`ddad_vits_run1/best.pth`).
+
+## Examples
+
+**DDAD validation** (held-out scenes): image · projected LiDAR ground truth · VKITTI-initialized model (before) · this model (after).
+Per-image AbsRel against the LiDAR in each title. Same color scale everywhere, red = near, blue = 60 m+.
+
+![DDAD validation examples](docs/figures/ddad_examples.jpg)
+
+The starting model is reasonable on the narrow front camera (row 1) but roughly **doubles distances on the
+wide 85° surround cameras** (rows 2–4: parked cars, the pickup at the crosswalk, the sidewalk); after fine-tuning
+the colors match the LiDAR.
+
+**PIE** (Toronto dashcam, the crosswatch target domain; no depth ground truth):
+
+![PIE examples](docs/figures/pie_examples.jpg)
+
+The fine-tuned model puts the PIE scenes ~2× closer. Geometric check on row 1 (lead SUV, from PIE's camera
+calibration and the car's width/ground contact): ≈ 5 m. Before: 10.7 m, after: 4.2 m (see [RESULTS.md](RESULTS.md)).
+
+**Known limitation — sky:** LiDAR never returns from the sky, so sky pixels are unsupervised and the fine-tuned
+model assigns them small, meaningless depths (orange sky above). Mask the sky (or ignore depth above the horizon)
+when consuming the output. Regenerate the figures with `.venv/bin/python tools/make_figures.py`.
 
 ## What's in this repo
 
@@ -19,6 +41,7 @@ requirements.txt
 patches/depth_anything_v2_ddad.patch   changes to upstream Depth-Anything-V2 (train.py + new dataset/ddad.py)
 tools/ddad_common.py                   DDAD reader (no dependency on TRI's dgp library)
 tools/prepare_ddad.py                  DDAD -> (image, sparse metric depth) preprocessing
+tools/make_figures.py                  README example figures (docs/figures/)
 scripts/setup.sh                       env + upstream code at pinned commits + checkpoints + masks
 scripts/download_pie.sh                PIE videos
 scripts/download_ddad.sh               DDAD download + preprocessing
