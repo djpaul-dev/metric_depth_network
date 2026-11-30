@@ -96,7 +96,24 @@ subset). DDAD val, capped at 80 m: AbsRel **0.158** [0.148, 0.168]; front 0.109,
 | DP2-H teacher | 0.158 [0.148, 0.168] | 0.849 | 0.109 | 0.167 |
 | run1 (LiDAR GT) | 0.144 [0.135, 0.154] | 0.825 | 0.095 | 0.154 |
 
-→ Labels alone recover **~92%** of the LiDAR gain ((0.859−0.198)/(0.859−0.144)); student ends 0.04 behind the
+**Step 1b: matched budget** (`exp/ddad_vits_dp2distill_full`, 2026-11-30 16:13–23:52): labeled the odd-frame half too,
+then continued the ep1 student for 4 epochs on all 75,900 train images (lr 5e-6 poly, restarted) → 9,486 + 37,948 =
+47,434 steps, the same data and step count as run1 (47,435). Only difference: two LR cycles instead of one.
+
+| continued student (overall epoch) | AbsRel [95% CI] | δ1 | RMSE | front | surround | med-scaled AbsRel |
+|---|---|---|---|---|---|---|
+| ep2 (`epoch_0.pth`) | 0.189 [0.178, 0.200] | 0.764 | 7.17 | 0.126 | 0.201 | 0.154 |
+| ep3 (`epoch_1.pth`) | 0.192 [0.180, 0.205] | 0.759 | 7.05 | 0.121 | 0.206 | 0.153 |
+| ep4 (`epoch_2.pth`) | 0.193 [0.181, 0.206] | 0.764 | 6.93 | 0.134 | 0.205 | 0.148 |
+| **ep5, final (`epoch_3.pth`)** | **0.191** [0.179, 0.204] | 0.767 | 6.97 | 0.132 | 0.203 | 0.147 |
+| run1 (LiDAR, same budget) | 0.144 [0.135, 0.154] | 0.825 | 5.80 | 0.095 | 0.154 | 0.130 |
+| DP2-H teacher | 0.158 [0.148, 0.168] | 0.849 | 6.33 | 0.109 | 0.167 | 0.125 |
+
+At equal budget the labels-only student recovers **~93%** of the LiDAR gain ((0.859−0.191)/(0.859−0.144)) and plateaus
+at ~0.19 after its 3rd epoch: doubling the data and 5× the steps bought only 0.198 → 0.191. The gap to LiDAR is the
+teacher's own error plus distillation loss, not training time.
+
+→ (half budget) Labels alone recover **~92%** of the LiDAR gain ((0.859−0.198)/(0.859−0.144)); student ends 0.04 behind the
 teacher and was still improving. It predicts the sky at 80 m; run1 puts sky at ~20 m (LiDAR never supervises it).
 
 **PIE setup.** PIE's camera is a ~110° fisheye → all frames undistorted to a 960×540 f=403 pinhole

@@ -18,11 +18,13 @@ Depth Pro 2-distilled weights (research use only, see Licenses): `DJPAUL25/metri
 | DDAD val, LiDAR GT, all 6 cams (3,144 imgs) | AbsRel ↓ | 95% CI |
 |---|---|---|
 | DA-V2 Small (VKITTI) | 0.859 | [0.822, 0.898] |
-| same, trained on **Depth Pro 2-H pseudo-labels only** (no GT; half the train set, 2 ep) | 0.198 | [0.186, 0.211] |
+| same, trained on **Depth Pro 2-H pseudo-labels only** (no GT; half the train set, 2 ep, 9.5k steps) | 0.198 | [0.186, 0.211] |
+| same, **at run1's budget** (all 75,900 images, 47,434 steps = run1) | 0.191 | [0.179, 0.204] |
 | Depth Pro 2-H teacher (872M params, ~3.5× slower) | 0.158 | [0.148, 0.168] |
 | `ddad_vits_run1` (LiDAR GT) | 0.144 | [0.135, 0.154] |
 
-Teacher labels alone recover ~92% of the gain LiDAR gives, and teach the sky (LiDAR can't).
+At the same data and step budget, teacher labels alone recover ~93% of the gain LiDAR gives ((0.859−0.191)/(0.859−0.144)),
+and teach the sky (LiDAR can't). The remaining gap does not close with more training: the student is bounded by the teacher.
 On **PIE** (8 held-out videos, 6,238 frames; ground-truth-free checks, see [RESULTS.md](RESULTS.md)) the PIE-distilled
 model `pie_dp2_run1/epoch_1` keeps DDAD accuracy (0.143), fixes the sky, agrees with the teacher far better
 (AbsRel vs teacher 0.187 → 0.108) and is more consistent on pedestrian distances (scale-free error 0.118 → 0.093),
@@ -165,6 +167,7 @@ Labels are uint16 PNG depth×256, 65535 = sky. Big outputs went to `/data/crossw
 .venv-dp2/bin/python tools/dp2_pseudolabel.py --train-list data/ddad_prep/train.txt \
     --intrinsics data/ddad_prep/intrinsics.json --dst data/ddad_dp2_H --size H
 scripts/step1_ddad_distill.sh                       # ~1.8 h after labels
+scripts/step1b_ddad_distill_full.sh                 # odd-half labels (~2.2 h) + 4 more epochs on all 75,900 (~5.2 h)
 # PIE: undistort + sample (2 fps, 53 videos -> 33,472 train / 6,238 held-out frames in 8 videos), label, fine-tune
 .venv/bin/python tools/prepare_pie.py --pie PIE --dst data/pie_prep --workers 5
 scripts/step3_pie_labels.sh                         # ~2.7 h
