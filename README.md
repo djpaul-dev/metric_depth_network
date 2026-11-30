@@ -1,7 +1,8 @@
 # metric_depth_network
 
 Metric monocular depth for **crosswatch** (pedestrian-crossing dashcam footage).
-Fine-tunes **Depth Anything V2 Small** (ViT-S, metric head) on **DDAD** LiDAR depth, and sanity-checks on **PIE**.
+Fine-tunes **Depth Anything V2 Small** (ViT-S, metric head) on **DDAD** LiDAR depth, then distills **Depth Pro 2-H**
+pseudo-labels on **PIE** (the target domain, no ground truth) into it.
 
 | | AbsRel ↓ | δ1 ↑ | RMSE ↓ |
 |---|---|---|---|
@@ -10,6 +11,24 @@ Fine-tunes **Depth Anything V2 Small** (ViT-S, metric head) on **DDAD** LiDAR de
 
 Full analysis, per-camera numbers and the PIE check: [RESULTS.md](RESULTS.md).
 Weights: Hugging Face [`DJPAUL25/metric_depth_network`](https://huggingface.co/DJPAUL25/metric_depth_network) (`ddad_vits_run1/best.pth`).
+Depth Pro 2-distilled weights (research use only, see Licenses): `DJPAUL25/metric_depth_network-dp2` (`pie_dp2_run1/epoch_1.pth`).
+
+### Depth Pro 2 → DA-V2 Small distillation
+
+| DDAD val, LiDAR GT, all 6 cams (3,144 imgs) | AbsRel ↓ | 95% CI |
+|---|---|---|
+| DA-V2 Small (VKITTI) | 0.859 | [0.822, 0.898] |
+| same, trained on **Depth Pro 2-H pseudo-labels only** (no GT; half the train set, 2 ep) | 0.198 | [0.186, 0.211] |
+| Depth Pro 2-H teacher (872M params, ~3.5× slower) | 0.158 | [0.148, 0.168] |
+| `ddad_vits_run1` (LiDAR GT) | 0.144 | [0.135, 0.154] |
+
+Teacher labels alone recover ~92% of the gain LiDAR gives, and teach the sky (LiDAR can't).
+On **PIE** (8 held-out videos, 6,238 frames; ground-truth-free checks, see [RESULTS.md](RESULTS.md)) the PIE-distilled
+model `pie_dp2_run1/epoch_1` keeps DDAD accuracy (0.143), fixes the sky, agrees with the teacher far better
+(AbsRel vs teacher 0.187 → 0.108) and is more consistent on pedestrian distances (scale-free error 0.118 → 0.093),
+but reads pedestrians ~6% farther than run1 overall. 24.8M params, ~55 ms per 518×924 frame on an L4 (bf16).
+
+![PIE distillation examples](docs/figures/pie_dp2_examples.jpg)
 
 ## Examples
 
@@ -29,9 +48,9 @@ the colors match the LiDAR.
 The fine-tuned model puts the PIE scenes ~2× closer. Geometric check on row 1 (lead SUV, from PIE's camera
 calibration and the car's width/ground contact): ≈ 5 m. Before: 10.7 m, after: 4.2 m (see [RESULTS.md](RESULTS.md)).
 
-**Known limitation — sky:** LiDAR never returns from the sky, so sky pixels are unsupervised and the fine-tuned
-model assigns them small, meaningless depths (orange sky above). Mask the sky (or ignore depth above the horizon)
-when consuming the output. Regenerate the figures with `.venv/bin/python tools/make_figures.py`.
+**Known limitation of `ddad_vits_run1` — sky:** LiDAR never returns from the sky, so sky pixels are unsupervised and
+the model assigns them small, meaningless depths (orange sky above). The Depth Pro 2-distilled models fix this
+(sky = 80 m). Note: the PIE frames above are raw fisheye frames; PIE is a ~110° fisheye and should be undistorted first. Regenerate the figures with `.venv/bin/python tools/make_figures.py`.
 
 ## What's in this repo
 
@@ -42,6 +61,18 @@ patches/depth_anything_v2_ddad.patch   changes to upstream Depth-Anything-V2 (tr
 tools/ddad_common.py                   DDAD reader (no dependency on TRI's dgp library)
 tools/prepare_ddad.py                  DDAD -> (image, sparse metric depth) preprocessing
 tools/make_figures.py                  README example figures (docs/figures/)
+tools/ddad_intrinsics.py               per-scene DDAD camera intrinsics (for Depth Pro 2's focal input)
+tools/dp2_bench.py                     Depth Pro 2 size/speed/accuracy benchmark
+tools/dp2_pseudolabel.py               Depth Pro 2 pseudo-labels for DDAD train
+tools/eval_ddad_dp2.py / eval_ddad_da2.py   DDAD val eval (per camera, per depth bin, scene-bootstrap CIs)
+tools/prepare_pie.py                   PIE: fisheye undistortion to 960x540 f=403 pinhole, 2 fps sampling, video split
+tools/dp2_pseudolabel_pie.py           Depth Pro 2 pseudo-labels for PIE
+tools/pie_boxes.py                     PIE ped/vehicle boxes in undistorted coords (box-weighted loss)
+tools/eval_pie.py                      ground-truth-free PIE eval (pedestrian height, flat ground, teacher, jitter)
+tools/make_pie_dp2_figure.py           PIE distillation figure
+scripts/train.sh                       generic training launcher (list files)
+scripts/step1_ddad_distill.sh ... step4b_pie_boxweight.sh   the distillation pipeline, in order
+results/*.json                         all eval numbers
 scripts/setup.sh                       env + upstream code at pinned commits + checkpoints + masks
 scripts/download_pie.sh                PIE videos
 scripts/download_ddad.sh               DDAD download + preprocessing
@@ -96,7 +127,8 @@ scripts/download_ddad.sh
 scripts/download_pie.sh     # 53 videos, ~69 GiB, from data.nvision2.eecs.yorku.ca (Google Drive mirror in PIE/README.md)
 ```
 PIE has **no depth ground truth**; it is used for qualitative/geometric checks only. Camera intrinsics are in
-`PIE/camera_params/calibration_data.json` (fx≈1005 px @ 1920×1080, ~87° HFOV, height 1.27 m).
+`PIE/camera_params/calibration_data.json`: the dashcam is a **fisheye** (cv2.fisheye model, ~110° HFOV), height 1.27 m,
+pitched up ~10°. `tools/prepare_pie.py` undistorts frames to a virtual pinhole (960×540, f=403 px) before any depth model sees them.
 Frames: `PIE/annotations/split_clips_to_frames.sh` needs `ffmpeg`; `cv2.VideoCapture` also reads the mp4s.
 
 ### 4. Train (~6.4 h on an L4)
@@ -121,10 +153,36 @@ cd Depth-Anything-V2/metric_depth
 ```
 `--save-numpy` writes raw depth in meters (`*_raw_depth_meter.npy`).
 
+### 6. Depth Pro 2 distillation (DDAD experiment + PIE model)
+Depth Pro 2 needs Python ≥ 3.11, so it gets its own env (we used `uv`, torch 2.15 cu132):
+```bash
+uv venv .venv-dp2 --python 3.11 && uv pip install -p .venv-dp2 torch "git+https://github.com/apple-aiml-research/ml-depth-pro-2"
+```
+Labels are uint16 PNG depth×256, 65535 = sky. Big outputs went to `/data/crosswatch` (symlinked into `data/`).
+```bash
+# DDAD: labels (only the even-frame half was used, ~2.6 h at ~4 img/s on an L4), teacher eval, student, eval
+.venv/bin/python tools/ddad_intrinsics.py
+.venv-dp2/bin/python tools/dp2_pseudolabel.py --train-list data/ddad_prep/train.txt \
+    --intrinsics data/ddad_prep/intrinsics.json --dst data/ddad_dp2_H --size H
+scripts/step1_ddad_distill.sh                       # ~1.8 h after labels
+# PIE: undistort + sample (2 fps, 53 videos -> 33,472 train / 6,238 held-out frames in 8 videos), label, fine-tune
+.venv/bin/python tools/prepare_pie.py --pie PIE --dst data/pie_prep --workers 5
+scripts/step3_pie_labels.sh                         # ~2.7 h
+scripts/step4_pie_finetune.sh                       # run1 init, PIE labels + 15k DDAD LiDAR replay, 3 ep, ~2.5 h
+.venv/bin/python tools/eval_pie.py run1=exp/ddad_vits_run1/best.pth pie=exp/pie_dp2_run1/epoch_1.pth --every 1
+```
+The step scripts wait for each other's "DONE" lines in `logs/`, so they can be started together.
+PIE annotations (`PIE/annotations*/`) must be unzipped for `tools/eval_pie.py` / `tools/pie_boxes.py`.
+Inference on PIE: undistort with the same maps as `tools/prepare_pie.py` (pinhole f = 403 px at 960×540).
+
 ## Changes to upstream `train.py`
 `--dataset ddad`, `--train-list/--val-list`, `--load-full`, `--eval-first`, per-camera eval metrics, `--amp` (bf16),
-`--num-workers`, skips batches with <10 valid GT pixels, saves `best.pth`. See the patch for details.
+`--num-workers`, skips batches with <10 valid GT pixels, saves `best.pth`, `--save-every-epoch`, `--box-weight`
+(weighted SiLog). `dataset/ddad.py` reads list lines `img depth camera [lidar|dp2] [mask] [boxes]`; `dp2` labels map
+sky (65535) to max depth and drop teacher edge pixels. See the patch for details.
 
 ## Licenses
 Depth Anything V2 Small: Apache-2.0. DDAD: CC BY-NC-SA 4.0 — the fine-tuned weights are derived from it,
-so treat them as non-commercial. PIE: see `PIE/LICENSE`.
+so treat them as non-commercial. PIE: see `PIE/LICENSE`. Depth Pro 2: Apple Machine Learning Research Model
+license (research use only); the weights distilled from its outputs are kept in a separate repo and treated as
+research-use only.

@@ -1,0 +1,47 @@
+{
+ "pitch_down_deg": -10.0,
+ "every": 1,
+ "results": {
+  "DepthPro2-H (labels)": {
+   "n_ped": 1643,
+   "ped_ratio_median": 1.1619276435049744,
+   "ped_abslog_median": 0.15068200227869816,
+   "ped_within_25pct": 0.7821059038344492,
+   "n_ground": 5198,
+   "ground_ratio_median": 1.0837808075856925,
+   "ground_abslog_median": 0.09160940549625177,
+   "teacher_abs_rel": null,
+   "n_teacher": 0
+  },
+  "boxw5_ep0": {
+   "n_ped": 1643,
+   "ped_ratio_median": 1.2746833648512195,
+   "ped_abslog_median": 0.2454125888133567,
+   "ped_within_25pct": 0.44613511868533173,
+   "n_ground": 5198,
+   "ground_ratio_median": 1.083562391670063,
+   "ground_abslog_median": 0.08991053024985587,
+   "teacher_abs_rel": 0.10876011103391647,
+   "n_teacher": 6238,
+   "jitter": {
+    "mean_abs_dlog": 0.01611088030040264,
+    "segments": 12
+   }
+  },
+  "boxw5_ep1": {
+   "n_ped": 1643,
+   "ped_ratio_median": 1.2973706687153934,
+   "ped_abslog_median": 0.26212044984470334,
+   "ped_within_25pct": 0.39683505782105905,
+   "n_ground": 5198,
+   "ground_ratio_median": 1.0992565090382165,
+   "ground_abslog_median": 0.10156728114876548,
+   "teacher_abs_rel": 0.11767806112766266,
+   "n_teacher": 6238,
+   "jitter": {
+    "mean_abs_dlog": 0.015911273658275604,
+    "segments": 12
+   }
+  }
+ }
+}

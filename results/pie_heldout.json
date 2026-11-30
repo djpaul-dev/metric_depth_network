@@ -1,0 +1,77 @@
+{
+ "pitch_down_deg": -10.0,
+ "every": 1,
+ "results": {
+  "DepthPro2-H (labels)": {
+   "n_ped": 1643,
+   "ped_ratio_median": 1.1619276435049744,
+   "ped_abslog_median": 0.15068200227869816,
+   "ped_within_25pct": 0.7821059038344492,
+   "n_ground": 5198,
+   "ground_ratio_median": 1.0837808075856925,
+   "ground_abslog_median": 0.09160940549625177,
+   "teacher_abs_rel": null,
+   "n_teacher": 0
+  },
+  "run1_lidar": {
+   "n_ped": 1643,
+   "ped_ratio_median": 1.219049259925888,
+   "ped_abslog_median": 0.2124934478019387,
+   "ped_within_25pct": 0.5283018867924528,
+   "n_ground": 5198,
+   "ground_ratio_median": 1.067273669921818,
+   "ground_abslog_median": 0.07597044751268525,
+   "teacher_abs_rel": 0.18720492720603943,
+   "n_teacher": 6238,
+   "jitter": {
+    "mean_abs_dlog": 0.011682532727718353,
+    "segments": 12
+   }
+  },
+  "pie_ep0": {
+   "n_ped": 1643,
+   "ped_ratio_median": 1.3256594536823014,
+   "ped_abslog_median": 0.2823859458613712,
+   "ped_within_25pct": 0.33414485696895924,
+   "n_ground": 5198,
+   "ground_ratio_median": 1.105765028269162,
+   "ground_abslog_median": 0.1065806157623278,
+   "teacher_abs_rel": 0.12246526777744293,
+   "n_teacher": 6238,
+   "jitter": {
+    "mean_abs_dlog": 0.01577819138765335,
+    "segments": 12
+   }
+  },
+  "pie_ep1": {
+   "n_ped": 1643,
+   "ped_ratio_median": 1.2906294769122602,
+   "ped_abslog_median": 0.2563811404780343,
+   "ped_within_25pct": 0.4163116250760803,
+   "n_ground": 5198,
+   "ground_ratio_median": 1.1021009511070603,
+   "ground_abslog_median": 0.10462024804513392,
+   "teacher_abs_rel": 0.10756312310695648,
+   "n_teacher": 6238,
+   "jitter": {
+    "mean_abs_dlog": 0.014502177014946938,
+    "segments": 12
+   }
+  },
+  "pie_ep2": {
+   "n_ped": 1643,
+   "ped_ratio_median": 1.312217683373768,
+   "ped_abslog_median": 0.2724066917978911,
+   "ped_within_25pct": 0.3590992087644553,
+   "n_ground": 5198,
+   "ground_ratio_median": 1.1061010674302523,
+   "ground_abslog_median": 0.10801791927559129,
+   "teacher_abs_rel": 0.12193350493907928,
+   "n_teacher": 6238,
+   "jitter": {
+    "mean_abs_dlog": 0.015432855114340782,
+    "segments": 12
+   }
+  }
+ }
+}

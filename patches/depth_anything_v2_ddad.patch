@@ -1,10 +1,11 @@
 diff --git a/metric_depth/dataset/ddad.py b/metric_depth/dataset/ddad.py
 new file mode 100644
-index 0000000..c8a934e
+index 0000000..6606f39
 --- /dev/null
 +++ b/metric_depth/dataset/ddad.py
-@@ -0,0 +1,55 @@
+@@ -0,0 +1,107 @@
 +import cv2
++import numpy as np
 +import torch
 +from torch.utils.data import Dataset
 +from torchvision.transforms import Compose
@@ -12,17 +13,32 @@ index 0000000..c8a934e
 +from dataset.transform import Resize, NormalizeImage, PrepareForNet, Crop
 +
 +
-+class DDAD(Dataset):
-+    """DDAD preprocessed by tools/prepare_ddad.py: lines 'img_path depth_png_path camera'.
-+    Depth PNGs are uint16 meters*256, 0 = no LiDAR return (sparse)."""
++DP2_FAR = 65535  # sentinel written by tools/dp2_pseudolabel*.py for infinite depth (sky)
 +
-+    def __init__(self, filelist_path, mode, size=(518, 518), max_depth=80.0):
++
++class DDAD(Dataset):
++    """Image + metric depth list dataset (DDAD LiDAR, Depth Pro 2 pseudo-labels, PIE).
++
++    Each line: 'img_path depth_png_path camera [kind] [mask_path]'
++      depth PNG: uint16 = meters * 256, 0 = invalid
++      kind: 'lidar' (default; sparse, valid where > 0 and <= max_depth)
++            'dp2'   (dense pseudo-label; 65535 / beyond max_depth -> max_depth and valid, i.e. sky = far;
++                     pixels at strong depth discontinuities are ignored, see edge_ratio)
++      mask_path: optional uint8 PNG, 0 = ignore pixel (e.g. outside the undistorted PIE image)
++      boxes: optional 'x0,y0,x1,y1;...' or '-' (tools/pie_boxes.py); with box_weight > 0 (train only) the sample
++             gets sample['weight'], a per-pixel loss weight = box_weight inside boxes, 1 elsewhere
++    """
++
++    def __init__(self, filelist_path, mode, size=(518, 518), max_depth=80.0, edge_ratio=1.5, box_weight=0.0):
 +        self.mode = mode
 +        self.size = size
 +        self.max_depth = max_depth
++        self.edge_ratio = edge_ratio
++        self.box_weight = box_weight
 +
 +        with open(filelist_path, 'r') as f:
 +            self.filelist = [l for l in f.read().splitlines() if l.strip()]
++        self._masks = {}
 +
 +        net_w, net_h = size
 +        self.transform = Compose([
@@ -39,15 +55,51 @@ index 0000000..c8a934e
 +            PrepareForNet(),
 +        ] + ([Crop(size[0])] if self.mode == 'train' else []))
 +
++    def _mask(self, path):
++        if path not in self._masks:
++            self._masks[path] = cv2.imread(path, cv2.IMREAD_GRAYSCALE) > 0
++        return self._masks[path]
++
++    def _load_depth(self, depth_path, kind):
++        raw = cv2.imread(depth_path, cv2.IMREAD_UNCHANGED)
++        depth = raw.astype('float32') / 256.0
++        if kind == 'lidar':
++            depth[depth > self.max_depth] = 0  # out of range -> invalid
++            return depth
++        # dense pseudo-label: sky / beyond range -> max_depth (valid), mask teacher edge outliers
++        depth[(raw == DP2_FAR) | (depth > self.max_depth)] = self.max_depth
++        depth[raw == 0] = 0
++        if self.edge_ratio:
++            logd = np.log(np.maximum(depth, 1e-3))
++            k = np.ones((3, 3), np.uint8)
++            jump = cv2.dilate(logd, k) - cv2.erode(logd, k)
++            depth[jump > np.log(self.edge_ratio)] = 0
++        return depth
++
 +    def __getitem__(self, item):
-+        img_path, depth_path, camera = self.filelist[item].split(' ')
++        parts = self.filelist[item].split(' ')
++        img_path, depth_path, camera = parts[:3]
++        kind = parts[3] if len(parts) > 3 else 'lidar'
 +
 +        image = cv2.imread(img_path)
 +        image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB) / 255.0
 +
-+        depth = cv2.imread(depth_path, cv2.IMREAD_UNCHANGED).astype('float32') / 256.0
++        depth = self._load_depth(depth_path, kind)
++        if len(parts) > 4:
++            depth[~self._mask(parts[4])] = 0
 +
-+        sample = self.transform({'image': image, 'depth': depth})
++        sample = {'image': image, 'depth': depth}
++        use_w = self.box_weight > 0 and self.mode == 'train'
++        if use_w:  # carried through Resize/Crop under the 'mask' key (nearest-neighbour resize)
++            w = np.ones(depth.shape, np.float32)
++            if len(parts) > 5 and parts[5] != '-':
++                for b in parts[5].split(';'):
++                    x0, y0, x1, y1 = map(int, b.split(','))
++                    w[y0:y1 + 1, x0:x1 + 1] = self.box_weight
++            sample['mask'] = w
++        sample = self.transform(sample)
++        if use_w:
++            sample['weight'] = torch.from_numpy(sample.pop('mask'))
 +
 +        sample['image'] = torch.from_numpy(sample['image'])
 +        sample['depth'] = torch.from_numpy(sample['depth'])
@@ -60,7 +112,7 @@ index 0000000..c8a934e
 +    def __len__(self):
 +        return len(self.filelist)
 diff --git a/metric_depth/train.py b/metric_depth/train.py
-index 9b30427..f95e51b 100644
+index 9b30427..e4e7d2f 100644
 --- a/metric_depth/train.py
 +++ b/metric_depth/train.py
 @@ -17,6 +17,7 @@ from torch.utils.tensorboard import SummaryWriter
@@ -82,7 +134,7 @@ index 9b30427..f95e51b 100644
  parser.add_argument('--img-size', default=518, type=int)
  parser.add_argument('--min-depth', default=0.001, type=float)
  parser.add_argument('--max-depth', default=20, type=float)
-@@ -35,50 +38,109 @@ parser.add_argument('--epochs', default=40, type=int)
+@@ -35,50 +38,113 @@ parser.add_argument('--epochs', default=40, type=int)
  parser.add_argument('--bs', default=2, type=int)
  parser.add_argument('--lr', default=0.000005, type=float)
  parser.add_argument('--pretrained-from', type=str)
@@ -92,6 +144,9 @@ index 9b30427..f95e51b 100644
 +parser.add_argument('--eval-first', action='store_true', help='evaluate before training (baseline, logged as epoch -1)')
 +parser.add_argument('--amp', action='store_true', help='bf16 autocast')
 +parser.add_argument('--num-workers', default=4, type=int)
++parser.add_argument('--save-every-epoch', action='store_true', help='also save epoch_<k>.pth (plain state dict) each epoch')
++parser.add_argument('--box-weight', default=0.0, type=float,
++                    help='loss weight inside object boxes (list field 6, tools/pie_boxes.py); 0 = off')
  parser.add_argument('--save-path', type=str, required=True)
  parser.add_argument('--local-rank', default=0, type=int)
  parser.add_argument('--port', default=None, type=int)
@@ -189,7 +244,8 @@ index 9b30427..f95e51b 100644
 +        trainset = VKITTI2('dataset/splits/vkitti2/train.txt', 'train', size=size)
          valset = KITTI('dataset/splits/kitti/val.txt', 'val', size=size)
 +    elif args.dataset == 'ddad':
-+        trainset = DDAD(args.train_list or 'dataset/splits/ddad/train.txt', 'train', size=size, max_depth=args.max_depth)
++        trainset = DDAD(args.train_list or 'dataset/splits/ddad/train.txt', 'train', size=size, max_depth=args.max_depth,
++                        box_weight=args.box_weight)
 +        valset = DDAD(args.val_list or 'dataset/splits/ddad/val.txt', 'val', size=size, max_depth=args.max_depth)
      else:
          raise NotImplementedError
@@ -211,7 +267,7 @@ index 9b30427..f95e51b 100644
      model_configs = {
          'vits': {'encoder': 'vits', 'features': 64, 'out_channels': [48, 96, 192, 384]},
          'vitb': {'encoder': 'vitb', 'features': 128, 'out_channels': [96, 192, 384, 768]},
-@@ -86,118 +148,97 @@ def main():
+@@ -86,118 +152,100 @@ def main():
          'vitg': {'encoder': 'vitg', 'features': 384, 'out_channels': [1536, 1536, 1536, 1536]}
      }
      model = DepthAnythingV2(**{**model_configs[args.encoder], 'max_depth': args.max_depth})
@@ -279,6 +335,8 @@ index 9b30427..f95e51b 100644
              img, depth, valid_mask = sample['image'].cuda(), sample['depth'].cuda(), sample['valid_mask'].cuda()
 -            
 +
++            weight = sample['weight'].cuda() if 'weight' in sample else None
++
              if random.random() < 0.5:
                  img = img.flip(-1)
                  depth = depth.flip(-1)
@@ -288,6 +346,7 @@ index 9b30427..f95e51b 100644
 -            
 -            loss = criterion(pred, depth, (valid_mask == 1) & (depth >= args.min_depth) & (depth <= args.max_depth))
 -            
++                weight = weight.flip(-1) if weight is not None else None
 +
 +            mask = (valid_mask == 1) & (depth >= args.min_depth) & (depth <= args.max_depth)
 +            if mask.sum() < 10:  # sparse GT: skip crops with (almost) no LiDAR points
@@ -296,7 +355,7 @@ index 9b30427..f95e51b 100644
 +            with torch.autocast('cuda', dtype=torch.bfloat16, enabled=args.amp):
 +                pred = model(img)
 +
-+            loss = criterion(pred.float(), depth, mask)
++            loss = criterion(pred.float(), depth, mask, weight)
 +
              loss.backward()
              optimizer.step()
@@ -382,14 +441,16 @@ index 9b30427..f95e51b 100644
          if rank == 0:
              checkpoint = {
                  'model': model.state_dict(),
-@@ -206,7 +247,12 @@ def main():
+@@ -206,7 +254,14 @@ def main():
                  'previous_best': previous_best,
              }
              torch.save(checkpoint, os.path.join(args.save_path, 'latest.pth'))
++            plain = {k.replace('module.', '', 1): v for k, v in model.state_dict().items()}
++            if args.save_every_epoch:
++                torch.save(plain, os.path.join(args.save_path, f'epoch_{epoch}.pth'))
 +            if improved:
 +                # plain state dict, directly loadable by run.py / DepthAnythingV2.load_state_dict
-+                torch.save({k.replace('module.', '', 1): v for k, v in model.state_dict().items()},
-+                           os.path.join(args.save_path, 'best.pth'))
++                torch.save(plain, os.path.join(args.save_path, 'best.pth'))
 +                logger.info(f'saved best.pth (abs_rel {overall["abs_rel"]:.4f})')
  
  
@@ -397,3 +458,25 @@ index 9b30427..f95e51b 100644
 -    main()
 \ No newline at end of file
 +    main()
+diff --git a/metric_depth/util/loss.py b/metric_depth/util/loss.py
+index 2ae5b30..e7b4bbd 100644
+--- a/metric_depth/util/loss.py
++++ b/metric_depth/util/loss.py
+@@ -7,10 +7,12 @@ class SiLogLoss(nn.Module):
+         super().__init__()
+         self.lambd = lambd
+ 
+-    def forward(self, pred, target, valid_mask):
++    def forward(self, pred, target, valid_mask, weight=None):
++        """Scale-invariant log loss; optional per-pixel weight (weighted means, same as unweighted when weight is None)."""
+         valid_mask = valid_mask.detach()
+         diff_log = torch.log(target[valid_mask]) - torch.log(pred[valid_mask])
+-        loss = torch.sqrt(torch.pow(diff_log, 2).mean() -
+-                          self.lambd * torch.pow(diff_log.mean(), 2))
+-
+-        return loss
++        if weight is None:
++            return torch.sqrt(torch.pow(diff_log, 2).mean() - self.lambd * torch.pow(diff_log.mean(), 2))
++        w = weight.detach()[valid_mask]
++        w = w / w.sum()
++        return torch.sqrt((w * diff_log ** 2).sum() - self.lambd * (w * diff_log).sum() ** 2)

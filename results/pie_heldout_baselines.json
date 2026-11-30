@@ -1,0 +1,62 @@
+{
+ "pitch_down_deg": -10.0,
+ "every": 3,
+ "results": {
+  "DepthPro2-H (labels)": {
+   "n_ped": 535,
+   "ped_ratio_median": 1.1619276435049744,
+   "ped_abslog_median": 0.15041843242130667,
+   "ped_within_25pct": 0.7532710280373832,
+   "n_ground": 1739,
+   "ground_ratio_median": 1.0813933195175465,
+   "ground_abslog_median": 0.08959988539216564,
+   "teacher_abs_rel": null,
+   "n_teacher": 0
+  },
+  "vkitti_init": {
+   "n_ped": 535,
+   "ped_ratio_median": 2.9078927761337647,
+   "ped_abslog_median": 1.0674286869604528,
+   "ped_within_25pct": 0.0,
+   "n_ground": 1739,
+   "ground_ratio_median": 2.8177749851973584,
+   "ground_abslog_median": 1.035947561174595,
+   "teacher_abs_rel": 1.217324137687683,
+   "n_teacher": 2080,
+   "jitter": {
+    "mean_abs_dlog": 0.009115535765886307,
+    "segments": 12
+   }
+  },
+  "run1_lidar": {
+   "n_ped": 535,
+   "ped_ratio_median": 1.220315324914344,
+   "ped_abslog_median": 0.2121146016964871,
+   "ped_within_25pct": 0.5383177570093458,
+   "n_ground": 1739,
+   "ground_ratio_median": 1.0664766339590797,
+   "ground_abslog_median": 0.07763177850983666,
+   "teacher_abs_rel": 0.18692712485790253,
+   "n_teacher": 2080,
+   "jitter": {
+    "mean_abs_dlog": 0.011682532727718353,
+    "segments": 12
+   }
+  },
+  "ddad_dp2distill": {
+   "n_ped": 535,
+   "ped_ratio_median": 1.3843708992875083,
+   "ped_abslog_median": 0.3252458121070274,
+   "ped_within_25pct": 0.2635514018691589,
+   "n_ground": 1739,
+   "ground_ratio_median": 1.2275377987131106,
+   "ground_abslog_median": 0.20572963449627094,
+   "teacher_abs_rel": 0.24115711450576782,
+   "n_teacher": 2080,
+   "jitter": {
+    "mean_abs_dlog": 0.015542594715952873,
+    "segments": 12
+   }
+  }
+ }
+}
