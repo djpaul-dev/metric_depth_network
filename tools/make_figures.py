@@ -1,7 +1,7 @@
-"""Qualitative example figures for the README: VKITTI init vs DDAD fine-tuned.
+"""README figure: VKITTI init vs DDAD fine-tuned (run1) on DDAD val.
 
-  docs/figures/ddad_examples.jpg  DDAD val: image | LiDAR GT | before | after  (rows = cameras)
-  docs/figures/pie_examples.jpg   PIE: image | before | after                   (rows = clips)
+  docs/figures/ddad_examples.jpg  image | LiDAR GT | before | after  (rows = cameras)
+  (PIE figure: tools/make_pie_dp2_figure.py)
 
 Run from repo root:  .venv/bin/python tools/make_figures.py
 """
@@ -27,12 +27,6 @@ DDAD_VAL = [  # (scene, camera, frame index within scene) - val scenes only
     ('000165', 'CAMERA_05', 20),
     ('000181', 'CAMERA_09', 40),
     ('000194', 'CAMERA_07', 10),
-]
-PIE_FRAMES = [  # (set, video, frame)
-    ('set01', 'video_0001', 0),
-    ('set03', 'video_0005', 2400),
-    ('set04', 'video_0010', 1500),
-    ('set06', 'video_0003', 3000),
 ]
 
 
@@ -98,30 +92,12 @@ def ddad_figure(base, ft):
     return np.vstack([fig, colorbar(fig.shape[1])])
 
 
-def pie_figure(base, ft):
-    rows = []
-    for s, v, f in PIE_FRAMES:
-        cap = cv2.VideoCapture(os.path.join(ROOT, 'PIE/PIE_clips', s, v + '.mp4'))
-        cap.set(cv2.CAP_PROP_POS_FRAMES, f)
-        ok, img = cap.read()
-        assert ok, (s, v, f)
-        pb, pf = base.infer_image(img), ft.infer_image(img)
-        rows.append(np.hstack([
-            tile(img, f'PIE {s}/{v} frame {f}'),
-            tile(colorize(pb), f'before (VKITTI)  median {np.median(pb):.0f} m'),
-            tile(colorize(pf), f'after (DDAD ft)  median {np.median(pf):.0f} m'),
-        ]))
-    fig = np.vstack(rows)
-    return np.vstack([fig, colorbar(fig.shape[1])])
-
-
 def main():
     os.makedirs(OUT, exist_ok=True)
     base = load(os.path.join(ROOT, 'checkpoints/depth_anything_v2_metric_vkitti_vits.pth'))
     ft = load(os.path.join(ROOT, 'exp/ddad_vits_run1/best.pth'))
     with torch.no_grad():
         cv2.imwrite(os.path.join(OUT, 'ddad_examples.jpg'), ddad_figure(base, ft), [cv2.IMWRITE_JPEG_QUALITY, 85])
-        cv2.imwrite(os.path.join(OUT, 'pie_examples.jpg'), pie_figure(base, ft), [cv2.IMWRITE_JPEG_QUALITY, 85])
     print('wrote', OUT)
 
 

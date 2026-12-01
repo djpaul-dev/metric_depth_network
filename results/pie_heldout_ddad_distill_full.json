@@ -1,0 +1,32 @@
+{
+ "pitch_down_deg": -10.0,
+ "every": 3,
+ "results": {
+  "DepthPro2-H (labels)": {
+   "n_ped": 535,
+   "ped_ratio_median": 1.1619276435049744,
+   "ped_abslog_median": 0.15041843242130667,
+   "ped_within_25pct": 0.7532710280373832,
+   "n_ground": 1739,
+   "ground_ratio_median": 1.0813933195175465,
+   "ground_abslog_median": 0.08959988539216564,
+   "teacher_abs_rel": null,
+   "n_teacher": 0
+  },
+  "ddad_dp2distill_full": {
+   "n_ped": 535,
+   "ped_ratio_median": 1.360401384937774,
+   "ped_abslog_median": 0.307779792187561,
+   "ped_within_25pct": 0.3364485981308411,
+   "n_ground": 1739,
+   "ground_ratio_median": 1.1857879939352916,
+   "ground_abslog_median": 0.1744189684592032,
+   "teacher_abs_rel": 0.23278875648975372,
+   "n_teacher": 2080,
+   "jitter": {
+    "mean_abs_dlog": 0.016508787870407104,
+    "segments": 12
+   }
+  }
+ }
+}
