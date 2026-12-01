@@ -10,11 +10,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from make_figures import load, colorize, colorize_sparse, tile, colorbar, OUT, ROOT  # noqa: E402
 
 ROWS = [  # (scene, camera, frame index within that camera's sequence) - val scenes 000150-000199
-    ('000158', 'CAMERA_01', 35),
-    ('000159', 'CAMERA_05', 35),
-    ('000165', 'CAMERA_05', 20),
-    ('000172', 'CAMERA_06', 50),
-    ('000181', 'CAMERA_09', 40),
+    ('000186', 'CAMERA_06', 15),
+    ('000177', 'CAMERA_06', 75),
+    ('000168', 'CAMERA_05', 55),
     ('000161', 'CAMERA_06', 35),
 ]
 
