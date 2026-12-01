@@ -75,7 +75,7 @@ def draw(theme, path):
         ax.set_title(title, loc='left', fontsize=12.5, weight='bold', color=t['ink'], pad=20)
         ax.text(0, 1.08, call, transform=ax.transAxes, fontsize=10.5, color=t['ours'], weight='bold', va='bottom')
 
-    fig.text(0.04, 0.015, 'Ours is also more accurate on DDAD (AbsRel 0.143 vs. 0.158). All of our checkpoints use the Depth Anything V2 Small architecture.',
+    fig.text(0.04, 0.015, 'Ours is also more accurate on DDAD (AbsRel 0.143 vs. 0.158). All of our checkpoints use the Depth Anything V2 architecture.',
              fontsize=8, color=t['ink2'])
     fig.savefig(path, facecolor=t['bg'])
     plt.close(fig)
