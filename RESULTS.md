@@ -12,8 +12,8 @@ Init `depth_anything_v2_metric_vkitti_vits.pth` (encoder + metric head), 75,900 
 
 | Model | AbsRel ↓ | 95% CI | δ1 ↑ | RMSE (m) ↓ | Front cam AbsRel | Surround cams AbsRel |
 |---|---:|:---:|---:|---:|---:|---:|
-| VKITTI (start) | 0.859 | 0.822–0.898 | 0.212 | 14.87 | 0.183 | 0.995 |
-| **LiDAR fine-tune (run1)** | **0.144** | 0.135–0.154 | 0.825 | 5.80 | 0.095 | 0.154 |
+| VKITTI (start) | 0.859 | 0.822⁠–⁠0.898 | 0.212 | 14.87 | 0.183 | 0.995 |
+| **LiDAR fine-tune (run1)** | **0.144** | 0.135⁠–⁠0.154 | 0.825 | 5.80 | 0.095 | 0.154 |
 
 - The VKITTI model roughly doubles distances on the wide (85°) surround cameras; the fine-tune fixes that.
 - Nearly all of the gain comes in the first epoch (0.153); epochs 2–5 add ~0.01.
@@ -35,10 +35,10 @@ same budget as run1. It was trained in two stages: 2 epochs on half the images, 
 
 | Model | AbsRel ↓ | 95% CI | δ1 ↑ | RMSE (m) ↓ | Front cam AbsRel | Surround cams AbsRel |
 |---|---:|:---:|---:|---:|---:|---:|
-| VKITTI (start) | 0.859 | 0.822–0.898 | 0.212 | 14.87 | 0.183 | 0.995 |
-| **Depth Pro 2 labels only** | **0.191** | 0.179–0.204 | 0.767 | 6.97 | 0.132 | 0.203 |
-| Depth Pro 2-H (teacher) | 0.158 | 0.148–0.168 | 0.849 | 6.33 | 0.109 | 0.167 |
-| LiDAR fine-tune (run1) | 0.144 | 0.135–0.154 | 0.825 | 5.80 | 0.095 | 0.154 |
+| VKITTI (start) | 0.859 | 0.822⁠–⁠0.898 | 0.212 | 14.87 | 0.183 | 0.995 |
+| **Depth Pro 2 labels only** | **0.191** | 0.179⁠–⁠0.204 | 0.767 | 6.97 | 0.132 | 0.203 |
+| Depth Pro 2-H (teacher) | 0.158 | 0.148⁠–⁠0.168 | 0.849 | 6.33 | 0.109 | 0.167 |
+| LiDAR fine-tune (run1) | 0.144 | 0.135⁠–⁠0.154 | 0.825 | 5.80 | 0.095 | 0.154 |
 
 - With no ground truth, the student recovers **93%** of the LiDAR gain ((0.859 − 0.191) / (0.859 − 0.144)).
 - It plateaus at ~0.19 after about 3 epochs; more training does not close the gap. The ceiling is the
@@ -61,8 +61,8 @@ lr 2.5e-6, 2.5 h. Epoch 2 (`epoch_1.pth`) is the chosen model. DDAD accuracy is 
 
 | Model | AbsRel ↓ | 95% CI | δ1 ↑ | RMSE (m) ↓ | Front cam AbsRel | Surround cams AbsRel |
 |---|---:|:---:|---:|---:|---:|---:|
-| LiDAR fine-tune (run1) | 0.144 | 0.135–0.154 | 0.825 | 5.80 | 0.095 | 0.154 |
-| **PIE model** | **0.143** | 0.134–0.151 | 0.822 | 5.92 | 0.091 | 0.153 |
+| LiDAR fine-tune (run1) | 0.144 | 0.135⁠–⁠0.154 | 0.825 | 5.80 | 0.095 | 0.154 |
+| **PIE model** | **0.143** | 0.134⁠–⁠0.151 | 0.822 | 5.92 | 0.091 | 0.153 |
 
 ### PIE
 
