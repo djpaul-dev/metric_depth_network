@@ -7,7 +7,8 @@ Reads the exported Parquet files, so run after tools/export_pie_ped_depth.py.
 
 Writes docs/figures/pie_ped_depth_dataset.png (light) and pie_ped_depth_dataset_dark.png (dark), 1920x1080.
 --anim: instead write an animation of frames T0..T1 (the video plays on the left, A and B's tracks are traced
-on the right) to docs/videos/pie_ped_depth_dataset{,_dark}.gif (1280x720, 15 fps) and .mp4 (1920x1080).
+on the right) to docs/videos/pie_ped_depth_dataset{,_dark}.gif (1280x720) and .mp4 (1920x1080).
+Options: --step 1 for 30 fps, --end-s 5 to stop after 5 s, --themes light to skip the dark version.
 Run from repo root:  .venv/bin/python tools/make_dataset_figure.py [--anim] [--data /data/crosswatch/hf_pie_ped_depth/data]
 """
 import argparse, glob, json, os, sys
@@ -159,12 +160,15 @@ def draw(theme, img, df, stats, path=None, frame=FRAME, anim=False, dpi=200):
     print('wrote', path)
 
 
-def animate(df, stats, step=2, hold_s=2.0):
+def animate(df, stats, step=2, hold_s=2.0, end_s=None, themes=('light', 'dark')):
     import imageio.v2 as imageio
+    global T1
+    if end_s is not None:                            # shorten the clip (and the tracks) to the first end_s seconds
+        T1 = min(T1, T0 + int(round(end_s * 30)))
     out = os.path.join(ROOT, 'docs', 'videos'); os.makedirs(out, exist_ok=True)
     fps = 30 // step
     clip = list(load_frames(T0, T1, step))
-    for theme in ('light', 'dark'):
+    for theme in themes:
         name = 'pie_ped_depth_dataset' + ('' if theme == 'light' else '_dark')
         mp4 = imageio.get_writer(os.path.join(out, name + '.mp4'), fps=fps, codec='libx264', quality=8,
                                  pixelformat='yuv420p', macro_block_size=8)
@@ -183,6 +187,9 @@ def animate(df, stats, step=2, hold_s=2.0):
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('--data', default='/data/crosswatch/hf_pie_ped_depth/data')
     ap.add_argument('--anim', action='store_true')
+    ap.add_argument('--end-s', type=float, help='animation: stop at this many seconds after T0')
+    ap.add_argument('--step', type=int, default=2, help='animation: source frame step (1 = 30 fps, 2 = 15 fps)')
+    ap.add_argument('--themes', nargs='+', default=['light', 'dark'])
     args = ap.parse_args(); data = args.data
     files = sorted(glob.glob(os.path.join(data, '*.parquet')))
     cols = ['ped_id', 'pie_benchmark_split']
@@ -191,7 +198,7 @@ def main():
                  split=allrows.pie_benchmark_split.value_counts().to_dict())
     df = pd.read_parquet(glob.glob(os.path.join(data, f'*-{SET}_{VID}.parquet'))[0])
     if args.anim:
-        animate(df, stats)
+        animate(df, stats, step=args.step, end_s=args.end_s, themes=args.themes)
         return
     img = next(load_frames(FRAME, FRAME))[1]
     out = os.path.join(ROOT, 'docs', 'figures')
