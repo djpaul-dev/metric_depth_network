@@ -7,9 +7,13 @@ No smoothing across frames: what you see is the per-frame prediction.
 
 Layout (1920x1080): input frame (top left), depth map (bottom left), 3D point cloud (right).
 Writes docs/videos/pie_pointcloud.mp4 (H.264) and a small docs/videos/pie_pointcloud.gif.
-Run from repo root:  .venv/bin/python tools/make_pointcloud_video.py
+Run from repo root:  .venv/bin/python tools/make_pointcloud_video.py [--view chase|eye]
+
+Views:
+  chase  camera behind and above the car, orbiting +-20 deg (tall cloud panel on the right)   -> pie_pointcloud.*
+  eye    camera at dashcam height, sliding +-SLIDE_M sideways (wide cloud panel at the bottom) -> pie_pointcloud_eyelevel.*
 """
-import json, os, sys
+import argparse, json, os, sys
 import cv2, numpy as np, torch
 import imageio.v2 as imageio
 
@@ -24,6 +28,7 @@ STEP = 2                 # 30 fps source -> 15 fps output
 MAX_D, CAM_PITCH, UPSAMPLE = 45.0, np.radians(-10.0), 2
 OUT_W, OUT_H = 1920, 1080
 BG = (24, 24, 24)
+VIEW, SLIDE_M, EYE_FOCAL = 'chase', 3.5, 0.46   # eye view: sideways slide amplitude (m), focal / width (~PIE's own FOV)
 ORBIT_DEG, EYE_BACK, EYE_UP, FOCAL = 20.0, 16.0, 11.0, 0.50   # chase camera: orbit, distance behind, height (m), focal / width
 
 intr = json.load(open(os.path.join(ROOT, 'data', 'pie_prep', 'intrinsics.json')))
@@ -73,14 +78,19 @@ def render(pts, cols, t, w, h):
     the road surface solid instead of striped where neighbouring pixel rows land far apart at grazing angles.
     """
     w2, h2 = w // 2, h // 2
-    phi = np.radians(ORBIT_DEG) * np.sin(2 * np.pi * t / 8.0)
-    target = np.array([0.0, 0.0, 18.0])
-    eye = target + np.array([EYE_BACK * np.sin(phi), -EYE_UP, -EYE_BACK * np.cos(phi)])
+    if VIEW == 'eye':                                     # dashcam height, slides sideways (parallax)
+        dx = SLIDE_M * np.sin(2 * np.pi * t / 8.0)
+        eye = np.array([dx, -0.4, -1.5])
+        target = np.array([dx * 0.3, -0.6, 25.0])
+    else:                                                 # chase camera: behind and above, orbiting
+        phi = np.radians(ORBIT_DEG) * np.sin(2 * np.pi * t / 8.0)
+        target = np.array([0.0, 0.0, 18.0])
+        eye = target + np.array([EYE_BACK * np.sin(phi), -EYE_UP, -EYE_BACK * np.cos(phi)])
     R, c = look_at(eye, target)
     p = (pts - c) @ R.T
     ok = p[:, 2] > 0.5
     p, cl = p[ok], cols[ok]
-    f = FOCAL * w2
+    f = (EYE_FOCAL if VIEW == 'eye' else FOCAL) * w2
     u = (f * p[:, 0] / p[:, 2] + w2 / 2).astype(np.int32)
     v = (f * p[:, 1] / p[:, 2] + h2 * 0.5).astype(np.int32)
     order = np.argsort(-p[:, 2])                          # far first, near overwrites
@@ -120,9 +130,13 @@ def depth_bar(w):
 
 
 def main():
+    global VIEW
+    ap = argparse.ArgumentParser(); ap.add_argument('--view', choices=['chase', 'eye'], default='chase')
+    VIEW = ap.parse_args().view
+    name = 'pie_pointcloud' if VIEW == 'chase' else 'pie_pointcloud_eyelevel'
     model = load(os.path.join(ROOT, 'exp', 'pie_dp2_run1', 'epoch_1.pth'))
     out_dir = os.path.join(ROOT, 'docs', 'videos'); os.makedirs(out_dir, exist_ok=True)
-    mp4 = imageio.get_writer(os.path.join(out_dir, 'pie_pointcloud.mp4'), fps=30 // STEP, codec='libx264',
+    mp4 = imageio.get_writer(os.path.join(out_dir, name + '.mp4'), fps=30 // STEP, codec='libx264',
                              quality=6, pixelformat='yuv420p', macro_block_size=8)
     gif_frames, t = [], 0.0
     bar = depth_bar(W)
@@ -139,20 +153,23 @@ def main():
             with torch.no_grad():
                 d = model.infer_image(bgr)
             pts, cols = to_points(bgr, d)
-            cloud = render(pts, cols, t, OUT_W - W, OUT_H)
+            cloud = render(pts, cols, t, *((OUT_W, OUT_H - H) if VIEW == 'eye' else (OUT_W - W, OUT_H)))
             t += STEP / 30
             left_top = label(bgr.copy(), 'Input: PIE dashcam (held-out video)', f'{vid}, frame {start + i}')
             dm = colorize(d); dm[~eval_mask] = 0
             left_bot = label(dm, 'Metric depth: our PIE model')
             left_bot[-34:] = bar
-            frame = np.hstack([np.vstack([left_top, left_bot]),
-                               label(cloud, '3D point cloud (meters)', 'Depth Anything V2 Small, single frame, no smoothing')])
+            cloud = label(cloud, '3D point cloud (meters)', 'Depth Anything V2 Small, single frame, no smoothing')
+            if VIEW == 'eye':
+                frame = np.vstack([np.hstack([left_top, left_bot]), cloud])
+            else:
+                frame = np.hstack([np.vstack([left_top, left_bot]), cloud])
             mp4.append_data(frame[:, :, ::-1])
             if i % (STEP * 3) == 0:                       # GIF: whole layout, 640x360, 5 fps
                 gif_frames.append(cv2.resize(frame, (640, 360), interpolation=cv2.INTER_AREA)[:, :, ::-1])
         print('done', vid, flush=True)
     mp4.close()
-    imageio.mimsave(os.path.join(out_dir, 'pie_pointcloud.gif'), gif_frames, duration=1 / 5, loop=0)
+    imageio.mimsave(os.path.join(out_dir, name + '.gif'), gif_frames, duration=1 / 5, loop=0)
     print('wrote', out_dir)
 
 
