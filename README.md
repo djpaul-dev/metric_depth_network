@@ -14,7 +14,7 @@ Details and all numbers: [RESULTS.md](RESULTS.md).
 
 **DDAD validation** (LiDAR ground truth, all 6 cameras, 3,144 images; 95% CI from a scene-level bootstrap):
 
-| Model | Trained on | AbsRel ↓ | 95% CI | δ1 ↑ | RMSE (m) ↓ |
+| Model | Trained on | AbsRel&nbsp;↓ | 95% CI | δ1 ↑ | RMSE (m) ↓ |
 |---|---|---:|:---:|---:|---:|
 | VKITTI, off the shelf | – | 0.859 | 0.822⁠–⁠0.898 | 0.212 | 14.87 |
 | `ddad_vits_dp2distill_full` | Depth Pro 2-H labels only (no LiDAR) | 0.191 | 0.179⁠–⁠0.204 | 0.767 | 6.97 |

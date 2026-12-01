@@ -10,7 +10,7 @@ DDAD numbers: val set (3,144 images, all 6 cameras), depth ≤ 80 m, 95% CI from
 Init `depth_anything_v2_metric_vkitti_vits.pth` (encoder + metric head), 75,900 DDAD train images, 5 epochs
 (47,435 steps), lr 5e-6, 6.4 h.
 
-| Model | AbsRel ↓ | 95% CI | δ1 ↑ | RMSE (m) ↓ | Front cam AbsRel | Surround cams AbsRel |
+| Model | AbsRel&nbsp;↓ | 95% CI | δ1 ↑ | RMSE (m) ↓ | Front cam AbsRel | Surround cams AbsRel |
 |---|---:|:---:|---:|---:|---:|---:|
 | VKITTI (start) | 0.859 | 0.822⁠–⁠0.898 | 0.212 | 14.87 | 0.183 | 0.995 |
 | **LiDAR fine-tune (run1)** | **0.144** | 0.135⁠–⁠0.154 | 0.825 | 5.80 | 0.095 | 0.154 |
@@ -33,7 +33,7 @@ PIE's 2 fps spacing. Teacher on DDAD val: AbsRel 0.158 [0.148, 0.168].
 same budget as run1. It was trained in two stages: 2 epochs on half the images, then 4 epochs on all of them
 (lr 5e-6, schedule restarted). Total 7.8 h, plus 4.8 h of labeling.
 
-| Model | AbsRel ↓ | 95% CI | δ1 ↑ | RMSE (m) ↓ | Front cam AbsRel | Surround cams AbsRel |
+| Model | AbsRel&nbsp;↓ | 95% CI | δ1 ↑ | RMSE (m) ↓ | Front cam AbsRel | Surround cams AbsRel |
 |---|---:|:---:|---:|---:|---:|---:|
 | VKITTI (start) | 0.859 | 0.822⁠–⁠0.898 | 0.212 | 14.87 | 0.183 | 0.995 |
 | **Depth Pro 2 labels only** | **0.191** | 0.179⁠–⁠0.204 | 0.767 | 6.97 | 0.132 | 0.203 |
@@ -59,7 +59,7 @@ same budget as run1. It was trained in two stages: 2 epochs on half the images, 
 **Fine-tune:** init run1; PIE labels plus 15,000 DDAD LiDAR images (replay, so that DDAD accuracy is kept); 3 epochs,
 lr 2.5e-6, 2.5 h. Epoch 2 (`epoch_1.pth`) is the chosen model. DDAD accuracy is kept:
 
-| Model | AbsRel ↓ | 95% CI | δ1 ↑ | RMSE (m) ↓ | Front cam AbsRel | Surround cams AbsRel |
+| Model | AbsRel&nbsp;↓ | 95% CI | δ1 ↑ | RMSE (m) ↓ | Front cam AbsRel | Surround cams AbsRel |
 |---|---:|:---:|---:|---:|---:|---:|
 | LiDAR fine-tune (run1) | 0.144 | 0.135⁠–⁠0.154 | 0.825 | 5.80 | 0.095 | 0.154 |
 | **PIE model** | **0.143** | 0.134⁠–⁠0.151 | 0.822 | 5.92 | 0.091 | 0.153 |
@@ -74,7 +74,7 @@ Ground-truth-free checks on all held-out frames (`tools/eval_pie.py`, `results/p
 
 A ratio of 1 means the scale is right. "Error" is the median absolute log error (0.21 ≈ 21% off).
 
-| Model | Pedestrian ratio | Pedestrian error ↓ | Ground ratio | Ground error ↓ | AbsRel vs teacher ↓ | Jitter ↓ |
+| Model | Pedestrian ratio | Pedestrian error ↓ | Ground ratio | Ground error ↓ | AbsRel vs teacher&nbsp;↓ | Jitter ↓ |
 |---|---:|---:|---:|---:|---:|---:|
 | Depth Pro 2-H (teacher) | 1.16 | 0.151 | 1.08 | 0.092 | – | – |
 | VKITTI (off the shelf) † | 2.91 | 1.067 | 2.82 | 1.036 | 1.217 | 0.009 |
