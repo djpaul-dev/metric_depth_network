@@ -160,7 +160,7 @@ def main():
             dm = colorize(d); dm[~eval_mask] = 0
             left_bot = label(dm, 'Metric depth: our PIE model')
             left_bot[-34:] = bar
-            cloud = label(cloud, '3D point cloud (meters)', 'Depth Anything V2 Small, single frame, no smoothing')
+            cloud = label(cloud, '3D point cloud (meters)', 'pie_da2 model (ours), single frame, no smoothing')
             if VIEW != 'chase':
                 frame = np.vstack([np.hstack([left_top, left_bot]), cloud])
             else:
