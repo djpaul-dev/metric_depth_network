@@ -41,7 +41,7 @@ The off-the-shelf model doubles distances on the wide 85° surround cameras (row
 | Checkpoint | Hugging Face |
 |---|---|
 | `ddad_vits_run1/best.pth` | [`DJPAUL25/metric_depth_network`](https://huggingface.co/DJPAUL25/metric_depth_network) (public) |
-| `pie_dp2_run1/epoch_1.pth` (**PIE model**), `ddad_vits_dp2distill_full/epoch_3.pth` | `DJPAUL25/metric_depth_network-dp2` (private, research use only) |
+| `pie_dp2_run1/epoch_1.pth` (**PIE model**), `ddad_vits_dp2distill_full/epoch_3.pth` | [`DJPAUL25/metric_depth_network-dp2`](https://huggingface.co/DJPAUL25/metric_depth_network-dp2) (public, research use only) |
 
 Use `--encoder vits --max-depth 80`. **PIE frames must be undistorted first** (the camera is a ~110° fisheye):
 use `tools/prepare_pie.py`, which produces a 960×540 pinhole view with f = 403 px.
@@ -120,4 +120,4 @@ On a single-GPU VM where NCCL fails ("Failed to initialize any NET plugin"), the
 ## Licenses
 Depth Anything V2 Small: Apache-2.0. DDAD: CC BY-NC-SA 4.0, so all weights here are non-commercial. PIE: see
 `PIE/LICENSE`. Depth Pro 2: Apple ML Research Model license (research use only); weights trained on its labels are
-kept in a separate private repo.
+kept in a separate repo and released for research use only.
