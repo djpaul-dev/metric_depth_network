@@ -7,11 +7,12 @@ No smoothing across frames: what you see is the per-frame prediction.
 
 Layout (1920x1080): input frame (top left), depth map (bottom left), 3D point cloud (right).
 Writes docs/videos/pie_pointcloud.mp4 (H.264) and a small docs/videos/pie_pointcloud.gif.
-Run from repo root:  .venv/bin/python tools/make_pointcloud_video.py [--view chase|eye]
+Run from repo root:  .venv/bin/python tools/make_pointcloud_video.py [--view chase|eye|eye_static]
 
 Views:
   chase  camera behind and above the car, orbiting +-20 deg (tall cloud panel on the right)   -> pie_pointcloud.*
   eye    camera at dashcam height, sliding +-SLIDE_M sideways (wide cloud panel at the bottom) -> pie_pointcloud_eyelevel.*
+  eye_static  same camera as eye, without the sideways slide                                -> pie_pointcloud_eyelevel_static.*
 """
 import argparse, json, os, sys
 import cv2, numpy as np, torch
@@ -78,8 +79,8 @@ def render(pts, cols, t, w, h):
     the road surface solid instead of striped where neighbouring pixel rows land far apart at grazing angles.
     """
     w2, h2 = w // 2, h // 2
-    if VIEW == 'eye':                                     # dashcam height, slides sideways (parallax)
-        dx = SLIDE_M * np.sin(2 * np.pi * t / 8.0)
+    if VIEW in ('eye', 'eye_static'):                     # dashcam height, slides sideways (parallax) unless static
+        dx = 0.0 if VIEW == 'eye_static' else SLIDE_M * np.sin(2 * np.pi * t / 8.0)
         eye = np.array([dx, -0.4, -1.5])
         target = np.array([dx * 0.3, -0.6, 25.0])
     else:                                                 # chase camera: behind and above, orbiting
@@ -90,7 +91,7 @@ def render(pts, cols, t, w, h):
     p = (pts - c) @ R.T
     ok = p[:, 2] > 0.5
     p, cl = p[ok], cols[ok]
-    f = (EYE_FOCAL if VIEW == 'eye' else FOCAL) * w2
+    f = (EYE_FOCAL if VIEW != 'chase' else FOCAL) * w2
     u = (f * p[:, 0] / p[:, 2] + w2 / 2).astype(np.int32)
     v = (f * p[:, 1] / p[:, 2] + h2 * 0.5).astype(np.int32)
     order = np.argsort(-p[:, 2])                          # far first, near overwrites
@@ -131,9 +132,9 @@ def depth_bar(w):
 
 def main():
     global VIEW
-    ap = argparse.ArgumentParser(); ap.add_argument('--view', choices=['chase', 'eye'], default='chase')
+    ap = argparse.ArgumentParser(); ap.add_argument('--view', choices=['chase', 'eye', 'eye_static'], default='chase')
     VIEW = ap.parse_args().view
-    name = 'pie_pointcloud' if VIEW == 'chase' else 'pie_pointcloud_eyelevel'
+    name = {'chase': 'pie_pointcloud', 'eye': 'pie_pointcloud_eyelevel', 'eye_static': 'pie_pointcloud_eyelevel_static'}[VIEW]
     model = load(os.path.join(ROOT, 'exp', 'pie_dp2_run1', 'epoch_1.pth'))
     out_dir = os.path.join(ROOT, 'docs', 'videos'); os.makedirs(out_dir, exist_ok=True)
     mp4 = imageio.get_writer(os.path.join(out_dir, name + '.mp4'), fps=30 // STEP, codec='libx264',
@@ -153,14 +154,14 @@ def main():
             with torch.no_grad():
                 d = model.infer_image(bgr)
             pts, cols = to_points(bgr, d)
-            cloud = render(pts, cols, t, *((OUT_W, OUT_H - H) if VIEW == 'eye' else (OUT_W - W, OUT_H)))
+            cloud = render(pts, cols, t, *((OUT_W, OUT_H - H) if VIEW != 'chase' else (OUT_W - W, OUT_H)))
             t += STEP / 30
             left_top = label(bgr.copy(), 'Input: PIE dashcam (held-out video)', f'{vid}, frame {start + i}')
             dm = colorize(d); dm[~eval_mask] = 0
             left_bot = label(dm, 'Metric depth: our PIE model')
             left_bot[-34:] = bar
             cloud = label(cloud, '3D point cloud (meters)', 'Depth Anything V2 Small, single frame, no smoothing')
-            if VIEW == 'eye':
+            if VIEW != 'chase':
                 frame = np.vstack([np.hstack([left_top, left_bot]), cloud])
             else:
                 frame = np.hstack([np.vstack([left_top, left_bot]), cloud])
