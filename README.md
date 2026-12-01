@@ -76,6 +76,13 @@ cd Depth-Anything-V2/metric_depth
 ```
 `--save-numpy` writes depth in meters (`*_raw_depth_meter.npy`).
 
+## PIE pedestrian depth dataset
+
+[`DJPAUL25/pie-pedestrian-depth`](https://huggingface.co/datasets/DJPAUL25/pie-pedestrian-depth) (public, research use only)
+gives the PIE model's metric depth and 3D position for every annotated PIE pedestrian box: 738,970 boxes in all
+53 videos at 30 fps. Each row also carries that box's PIE annotations, and the splits follow the PIE benchmark.
+It was made with `tools/export_pie_ped_depth.py`, and its dataset card with `tools/make_hf_ped_depth_card.py`.
+
 ## Reproduce
 
 Tested on Ubuntu, 1× NVIDIA L4 (24 GB), 8 CPU, 31 GB RAM. Disk: ~400 GB (DDAD raw 256 GiB, preprocessed 36 GB,
