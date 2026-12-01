@@ -10,10 +10,10 @@ DDAD numbers: val set (3,144 images, all 6 cameras), depth ≤ 80 m, 95% CI from
 Init `depth_anything_v2_metric_vkitti_vits.pth` (encoder + metric head), 75,900 DDAD train images, 5 epochs
 (47,435 steps), lr 5e-6, 6.4 h.
 
-| | AbsRel | δ1 | RMSE | front cam | surround cams |
-|---|---|---|---|---|---|
-| VKITTI (start) | 0.859 [0.822, 0.898] | 0.212 | 14.87 m | 0.183 | 0.995 |
-| **run1** | **0.144** [0.135, 0.154] | 0.825 | 5.80 m | 0.095 | 0.154 |
+| Model | AbsRel ↓ | 95% CI | δ1 ↑ | RMSE (m) ↓ | Front cam AbsRel | Surround cams AbsRel |
+|---|---:|:---:|---:|---:|---:|---:|
+| VKITTI (start) | 0.859 | 0.822 – 0.898 | 0.212 | 14.87 | 0.183 | 0.995 |
+| **LiDAR fine-tune (run1)** | **0.144** | 0.135 – 0.154 | 0.825 | 5.80 | 0.095 | 0.154 |
 
 - The VKITTI model roughly doubles distances on the wide (85°) surround cameras; the fine-tune fixes that.
 - Nearly all of the gain comes in the first epoch (0.153); epochs 2–5 add ~0.01.
@@ -33,12 +33,12 @@ PIE's 2 fps spacing. Teacher on DDAD val: AbsRel 0.158 [0.148, 0.168].
 same budget as run1. It was trained in two stages: 2 epochs on half the images, then 4 epochs on all of them
 (lr 5e-6, schedule restarted). Total 7.8 h, plus 4.8 h of labeling.
 
-| | AbsRel | δ1 | RMSE | front cam | surround cams |
-|---|---|---|---|---|---|
-| VKITTI (start) | 0.859 [0.822, 0.898] | 0.212 | 14.87 m | 0.183 | 0.995 |
-| **Depth Pro 2 labels only** | **0.191** [0.179, 0.204] | 0.767 | 6.97 m | 0.132 | 0.203 |
-| Depth Pro 2-H teacher | 0.158 [0.148, 0.168] | 0.849 | 6.33 m | 0.109 | 0.167 |
-| LiDAR (run1) | 0.144 [0.135, 0.154] | 0.825 | 5.80 m | 0.095 | 0.154 |
+| Model | AbsRel ↓ | 95% CI | δ1 ↑ | RMSE (m) ↓ | Front cam AbsRel | Surround cams AbsRel |
+|---|---:|:---:|---:|---:|---:|---:|
+| VKITTI (start) | 0.859 | 0.822 – 0.898 | 0.212 | 14.87 | 0.183 | 0.995 |
+| **Depth Pro 2 labels only** | **0.191** | 0.179 – 0.204 | 0.767 | 6.97 | 0.132 | 0.203 |
+| Depth Pro 2-H (teacher) | 0.158 | 0.148 – 0.168 | 0.849 | 6.33 | 0.109 | 0.167 |
+| LiDAR fine-tune (run1) | 0.144 | 0.135 – 0.154 | 0.825 | 5.80 | 0.095 | 0.154 |
 
 - With no ground truth, the student recovers **93%** of the LiDAR gain ((0.859 − 0.191) / (0.859 − 0.144)).
 - It plateaus at ~0.19 after about 3 epochs; more training does not close the gap. The ceiling is the
@@ -57,8 +57,12 @@ same budget as run1. It was trained in two stages: 2 epochs on half the images, 
 - All frames labeled by Depth Pro 2-H (2.7 h).
 
 **Fine-tune:** init run1; PIE labels plus 15,000 DDAD LiDAR images (replay, so that DDAD accuracy is kept); 3 epochs,
-lr 2.5e-6, 2.5 h. Epoch 2 (`epoch_1.pth`) is the chosen model. DDAD val by epoch: 0.151 / **0.143** / 0.146
-(run1: 0.144), so no regression.
+lr 2.5e-6, 2.5 h. Epoch 2 (`epoch_1.pth`) is the chosen model. DDAD accuracy is kept:
+
+| Model | AbsRel ↓ | 95% CI | δ1 ↑ | RMSE (m) ↓ | Front cam AbsRel | Surround cams AbsRel |
+|---|---:|:---:|---:|---:|---:|---:|
+| LiDAR fine-tune (run1) | 0.144 | 0.135 – 0.154 | 0.825 | 5.80 | 0.095 | 0.154 |
+| **PIE model** | **0.143** | 0.134 – 0.151 | 0.822 | 5.92 | 0.091 | 0.153 |
 
 ### PIE
 
@@ -68,17 +72,17 @@ Ground-truth-free checks on all held-out frames (`tools/eval_pie.py`, `results/p
 - **vs teacher** = AbsRel against the Depth Pro 2-H labels.
 - **Jitter** = mean |Δ log depth| between consecutive 30 fps frames while the car is stopped.
 
-A ratio of 1 means the scale is right. |log| is the median absolute log error.
+A ratio of 1 means the scale is right. "Error" is the median absolute log error (0.21 ≈ 21% off).
 
-| Model | Pedestrian ratio | Pedestrian \|log\| | Ground ratio | Ground \|log\| | vs teacher | Jitter |
-|---|---|---|---|---|---|---|
+| Model | Pedestrian ratio | Pedestrian error ↓ | Ground ratio | Ground error ↓ | AbsRel vs teacher ↓ | Jitter ↓ |
+|---|---:|---:|---:|---:|---:|---:|
 | Depth Pro 2-H (teacher) | 1.16 | 0.151 | 1.08 | 0.092 | – | – |
-| VKITTI (off the shelf)* | 2.91 | 1.067 | 2.82 | 1.036 | 1.217 | 0.009 |
-| DDAD distill (section 2)* | 1.36 | 0.308 | 1.19 | 0.174 | 0.233 | 0.017 |
-| run1 (DDAD LiDAR) | 1.22 | **0.212** | 1.07 | **0.076** | 0.187 | **0.012** |
+| VKITTI (off the shelf) † | 2.91 | 1.067 | 2.82 | 1.036 | 1.217 | 0.009 |
+| DDAD distill (section 2) † | 1.36 | 0.308 | 1.19 | 0.174 | 0.233 | 0.017 |
+| LiDAR fine-tune (run1) | 1.22 | **0.212** | 1.07 | **0.076** | 0.187 | **0.012** |
 | **PIE model** | 1.29 | 0.256 | 1.10 | 0.105 | **0.108** | 0.015 |
 
-\* every 3rd held-out frame.
+† Scored on every 3rd held-out frame.
 
 The DDAD-only distill is worse on PIE than run1. Starting from LiDAR and adding PIE labels is what helps here.
 
@@ -86,12 +90,20 @@ The DDAD-only distill is worse on PIE than run1. Starting from LiDAR and adding 
 constant bias in the check itself (loose boxes, or the 1.70 m height assumption). Removing each model's own overall
 scale gives a fairer consistency measure. Within 15% is the share of pedestrians that stay within 15% of that model's own scale.
 
-| | Teacher | run1 | PIE model |
-|---|---|---|---|
-| Overall pedestrian ratio | 1.16 | 1.22 | 1.29 |
-| Consistency error (median \|Δlog\|) | 0.058 | 0.118 | **0.093** |
-| Within 15% | 83% | 58% | **70%** |
-| Ratio at 0–8 / 8–15 / 15–25 / 25–60 m | 1.15 / 1.14 / 1.20 / 1.22 | 1.34 / 1.20 / 1.14 / 1.08 | 1.28 / 1.24 / 1.34 / 1.36 |
+| Model | Overall pedestrian ratio | Consistency error ↓ | Within 15% ↑ |
+|---|---:|---:|---:|
+| Depth Pro 2-H (teacher) | 1.16 | 0.058 | 83% |
+| LiDAR fine-tune (run1) | 1.22 | 0.118 | 58% |
+| **PIE model** | 1.29 | **0.093** | **70%** |
+
+Pedestrian ratio by distance (every 2nd held-out frame, 829 boxes):
+
+| Distance | Boxes | Teacher | run1 | PIE model |
+|---|---:|---:|---:|---:|
+| 0–8 m | 219 | 1.15 | 1.34 | 1.28 |
+| 8–15 m | 290 | 1.14 | 1.20 | 1.24 |
+| 15–25 m | 278 | 1.20 | 1.14 | 1.34 |
+| 25–60 m | 42 | 1.22 | 1.08 | 1.36 |
 
 **Verdict**
 - The PIE model is better qualitatively and in relative geometry:

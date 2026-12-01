@@ -12,15 +12,15 @@ Details and all numbers: [RESULTS.md](RESULTS.md).
 
 ## Results
 
-**DDAD validation** (LiDAR ground truth, all 6 cameras, 3,144 images; 95% scene-bootstrap CI):
+**DDAD validation** (LiDAR ground truth, all 6 cameras, 3,144 images; 95% CI from a scene-level bootstrap):
 
-| Model | Training labels | AbsRel ↓ | δ1 ↑ | RMSE ↓ |
-|---|---|---|---|---|
-| DA-V2 Small metric (VKITTI), off the shelf | – | 0.859 [0.822, 0.898] | 0.212 | 14.87 m |
-| `ddad_vits_dp2distill_full` | Depth Pro 2-H only (no LiDAR) | 0.191 [0.179, 0.204] | 0.767 | 6.97 m |
-| `ddad_vits_run1` | DDAD LiDAR | **0.144** [0.135, 0.154] | **0.825** | **5.80 m** |
-| `pie_dp2_run1` (PIE model) | run1 + PIE Depth Pro 2 labels | **0.143** | 0.821 | 5.92 m |
-| *Depth Pro 2-H (teacher, reference)* | – | 0.158 [0.148, 0.168] | 0.849 | 6.33 m |
+| Model | Trained on | AbsRel ↓ | 95% CI | δ1 ↑ | RMSE (m) ↓ |
+|---|---|---:|:---:|---:|---:|
+| VKITTI, off the shelf | – | 0.859 | 0.822 – 0.898 | 0.212 | 14.87 |
+| `ddad_vits_dp2distill_full` | Depth Pro 2-H labels only (no LiDAR) | 0.191 | 0.179 – 0.204 | 0.767 | 6.97 |
+| `ddad_vits_run1` | DDAD LiDAR | 0.144 | 0.135 – 0.154 | 0.825 | 5.80 |
+| **`pie_dp2_run1` (PIE model)** | run1, then PIE Depth Pro 2-H labels | **0.143** | 0.134 – 0.151 | 0.822 | 5.92 |
+| Depth Pro 2-H (teacher, for reference) | – | 0.158 | 0.148 – 0.168 | 0.849 | 6.33 |
 
 The distillation and LiDAR runs use the same images and training steps. The distilled model plateaus at ~0.19:
 it is bounded by the teacher, but it learns the sky, which LiDAR never sees.
