@@ -23,7 +23,7 @@ Init `depth_anything_v2_metric_vkitti_vits.pth` (encoder + metric head), 75,900 
 
 PIE has no ground truth, so the approach was first tested on DDAD, where LiDAR can referee.
 
-**Teacher:** Depth Pro 2-H (872M params, ~191 ms/image), single frame, true focal length. Video mode was worse at
+**Teacher:** Depth Pro 2-H (872M params, 4.6 TFLOPs and 170 ms per frame on an L4), single frame, true focal length. Video mode was worse at
 PIE's 2 fps spacing. Teacher on DDAD val: AbsRel 0.158 [0.148, 0.168].
 
 **Labels:** uint16 PNG depth×256, with 65535 for the sky. The sky is trained as 80 m. Pixels where depth jumps by more than 1.5× within a
@@ -31,7 +31,7 @@ PIE's 2 fps spacing. Teacher on DDAD val: AbsRel 0.158 [0.148, 0.168].
 
 **Student:** VKITTI init (no LiDAR anywhere), all 75,900 train images with Depth Pro 2 labels, 47,434 steps, the
 same budget as run1. It was trained in two stages: 2 epochs on half the images, then 4 epochs on all of them
-(lr 5e-6, schedule restarted). Total 7.8 h, plus 4.8 h of labeling.
+(lr 5e-6, schedule restarted). Training 6.5 h, plus 4.6 h of labeling.
 
 | Model | AbsRel&nbsp;↓ | 95% CI | δ1 ↑ | RMSE (m) ↓ | Front cam AbsRel | Surround cams AbsRel |
 |---|---:|:---:|---:|---:|---:|---:|
@@ -54,7 +54,7 @@ same budget as run1. It was trained in two stages: 2 epochs on half the images, 
 - Masks: valid area, ego hood, and eval (valid minus hood).
 - Sampling: 2 fps; while the car is stopped, only every 10th frame is kept.
 - Split by video: 45 train videos (33,472 frames), 8 held-out videos (6,238 frames).
-- All frames labeled by Depth Pro 2-H (2.7 h).
+- All frames labeled by Depth Pro 2-H (2.3 h).
 
 **Fine-tune:** init run1; PIE labels plus 15,000 DDAD LiDAR images (replay, so that DDAD accuracy is kept); 3 epochs,
 lr 2.5e-6, 2.5 h. Epoch 2 (`epoch_1.pth`) is the chosen model. DDAD accuracy is kept:

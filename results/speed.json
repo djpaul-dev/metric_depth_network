@@ -1,0 +1,27 @@
+{
+ "da2": {
+  "gpu": "NVIDIA L4",
+  "image": "960x540 (undistorted PIE frame)",
+  "model": "DA-V2 Small (all our checkpoints)",
+  "params_M": 24.785089,
+  "net_input": "924x518",
+  "gflops": 253.82082816,
+  "latency_ms_fp32": 86.45534851530101,
+  "net_only_ms_fp32": 60.43397150642704,
+  "peak_mem_GB_fp32": 0.4092264175415039,
+  "fps_batch8_fp32": 15.407043670197789,
+  "latency_ms_bf16": 86.95440999872517,
+  "net_only_ms_bf16": 55.38364099629689,
+  "peak_mem_GB_bf16": 0.5607624053955078,
+  "fps_batch8_bf16": 18.095795560802713
+ },
+ "dp2": {
+  "gpu": "NVIDIA L4",
+  "image": "960x540 (undistorted PIE frame)",
+  "model": "Depth Pro 2-H (teacher)",
+  "params_M": 872.108865,
+  "gflops": 4604.2718208,
+  "latency_ms_bf16": 170.48669399810024,
+  "peak_mem_GB_bf16": 5.085731506347656
+ }
+}

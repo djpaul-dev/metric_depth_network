@@ -1,7 +1,7 @@
 # metric_depth_network
 
 Lightweight metric monocular depth for **crosswatch** (pedestrian crossings, PIE dashcam footage, Toronto).
-Model: **Depth Anything V2 Small** (ViT-S, 24.8M params, metric head, max 80 m), ~55 ms per frame on an L4.
+Model: **Depth Anything V2 Small** (ViT-S, 24.8M params, metric head, max 80 m), ~55 ms per frame on an L4 (3× faster and 18× fewer FLOPs than Depth Pro 2-H).
 
 1. **DDAD LiDAR fine-tune** (`ddad_vits_run1`): fixes the off-the-shelf model's scale on driving cameras.
 2. **Depth Pro 2 distillation**: PIE has no depth ground truth, so the large Depth Pro 2-H model (872M params)
@@ -35,6 +35,28 @@ DDAD validation, before/after LiDAR fine-tuning (image · LiDAR · VKITTI model 
 The off-the-shelf model doubles distances on the wide 85° surround cameras (rows 2–4):
 
 ![DDAD validation examples](docs/figures/ddad_examples.jpg)
+
+## Compute
+
+**Inference** on one NVIDIA L4, one undistorted PIE frame (960×540), batch 1 (`tools/bench_speed.py`, `results/speed.json`).
+All four of our checkpoints share the DA-V2 Small architecture, so they cost the same.
+
+| Model | Params | GFLOPs / frame | Network time | End-to-end time | Throughput (batch 8) | Peak GPU memory |
+|---|---:|---:|---:|---:|---:|---:|
+| **DA-V2 Small** (bf16, input 924×518) | 24.8M | 254 | 55&nbsp;ms | 87&nbsp;ms | 18&nbsp;fps | 0.6&nbsp;GB |
+| DA-V2 Small (fp32) | 24.8M | 254 | 60&nbsp;ms | 86&nbsp;ms | 15&nbsp;fps | 0.4&nbsp;GB |
+| Depth Pro 2-H (bf16, teacher) | 872M | 4,604 | – | 170&nbsp;ms | – | 5.1&nbsp;GB |
+
+End-to-end time includes the CPU resize and normalization in `infer_image`, which takes ~30 ms and could be moved to the GPU.
+Our GPU has no xFormers, which would make DA-V2 faster.
+
+**Training** cost, in hours on one L4:
+
+| Model | Depth Pro 2 labeling | Training | Total |
+|---|---:|---:|---:|
+| `ddad_vits_run1` | – | 6.4&nbsp;h | 6.4&nbsp;h |
+| `ddad_vits_dp2distill_full` | 4.6&nbsp;h (75,900 DDAD images) | 6.5&nbsp;h | 11.1&nbsp;h |
+| `pie_dp2_run1` (PIE model) | 2.3&nbsp;h (39,710 PIE frames) | 2.5&nbsp;h | 4.8&nbsp;h on top of run1 (11.2&nbsp;h overall) |
 
 ## Weights
 
@@ -89,9 +111,9 @@ scripts/download_pie.sh     # ~12 min: 53 videos, 69 GiB
 | Step | Command | Time (L4) |
 |---|---|---|
 | DDAD LiDAR fine-tune | `EXP=ddad_vits_run1 scripts/train_ddad_vits.sh` | 6.4 h |
-| DDAD Depth Pro 2 labels | `.venv/bin/python tools/ddad_intrinsics.py`, then `.venv-dp2/bin/python tools/dp2_pseudolabel.py --train-list data/ddad_prep/train.txt --intrinsics data/ddad_prep/intrinsics.json --dst data/ddad_dp2_H > logs/dp2_pseudolabel_H.log` | 4.8 h |
+| DDAD Depth Pro 2 labels | `.venv/bin/python tools/ddad_intrinsics.py`, then `.venv-dp2/bin/python tools/dp2_pseudolabel.py --train-list data/ddad_prep/train.txt --intrinsics data/ddad_prep/intrinsics.json --dst data/ddad_dp2_H > logs/dp2_pseudolabel_H.log` | 4.6 h |
 | DDAD distillation | `scripts/step1_ddad_distill.sh`, then `scripts/step1b_ddad_distill_full.sh` | 6.5 h |
-| PIE labels | `scripts/step3_pie_labels.sh` | 2.7 h |
+| PIE labels | `scripts/step3_pie_labels.sh` | 2.3 h |
 | PIE fine-tune | `scripts/step4_pie_finetune.sh` | 2.5 h |
 | Evaluate | `tools/eval_ddad_da2.py NAME=ckpt ...`, `tools/eval_pie.py NAME=ckpt ...` | |
 
