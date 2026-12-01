@@ -36,6 +36,9 @@ def main():
                      ('PIE/camera_params/calibration_data.json', 'calibration_data.json'), ('PIE/LICENSE', 'PIE_LICENSE')]:
         shutil.copy(os.path.join(ROOT, src), os.path.join(meta, dst))
     open(os.path.join(meta, 'undistort.py'), 'w').write(UNDISTORT_PY)
+    fig = os.path.join(ROOT, 'docs', 'figures', 'pie_ped_depth_dataset.png')   # from tools/make_dataset_figure.py
+    if os.path.exists(fig):
+        shutil.copy(fig, os.path.join(meta, 'overview.png'))
 
     files = sorted(glob.glob(os.path.join(args.out, 'data', '*.parquet')))
     d = pd.concat([pd.read_parquet(f, columns=['set_id', 'video_id', 'frame', 'ped_id', 'pie_benchmark_split', 'project_split',
@@ -91,6 +94,8 @@ Metric depth, in meters, for **every annotated pedestrian box** in the
 **{stats['peds']:,} pedestrians** in **{stats['frames']:,} frames** of all **{stats['videos']} videos**, at the full 30 fps.
 The depth comes from **pie_da2**, our lightweight monocular metric depth model
 (Depth Anything V2 Small, 24.8M parameters).
+
+![Overview: one PIE frame with per-pedestrian depth, and two crossing pedestrians seen from above](meta/overview.png)
 
 Each row puts the **inputs** next to the **outputs**:
 - **Inputs:** the PIE annotations for one pedestrian in one frame (box, behavior and crossing labels, attributes)

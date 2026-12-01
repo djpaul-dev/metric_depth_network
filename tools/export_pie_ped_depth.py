@@ -109,9 +109,9 @@ def summarize(depth, valid, box):
     bw, bh = u1 - u0, v1 - v0
     cx0, cx1 = int(np.floor(u0 + 0.3 * bw)), int(np.ceil(u1 - 0.3 * bw))
     cy0, cy1 = int(np.floor(v0 + 0.15 * bh)), int(np.ceil(v1 - 0.15 * bh))
-    cx0, cy0 = max(cx0, 0), max(cy0, 0); cx1, cy1 = min(max(cx1, cx0 + 1), W), min(max(cy1, cy0 + 1), H)
-    if cx0 >= W or cy0 >= H or cx1 <= 0 or cy1 <= 0:
+    if cx0 >= W or cy0 >= H or cx1 <= 0 or cy1 <= 0:          # core entirely outside the view (check before clamping)
         return None
+    cx0, cy0 = max(cx0, 0), max(cy0, 0); cx1, cy1 = min(max(cx1, cx0 + 1), W), min(max(cy1, cy0 + 1), H)
     reg, m = depth[cy0:cy1, cx0:cx1], valid[cy0:cy1, cx0:cx1]
     vals = reg[m]
     if vals.size == 0:
