@@ -127,11 +127,31 @@ scripts/download_pie.sh     # ~12 min: 53 videos, 69 GiB
 The distillation ran in two stages (2 epochs on half the images, then 4 on all of them) so that it totals run1's
 47,435 steps. The step scripts wait for each other's `DONE` lines in `logs/`. Eval numbers are in `results/*.json`.
 
+**Plain-PyTorch alternative.** `train_pytorch.py` does the same steps in a single Python file: no torchrun or DDP,
+one GPU. It reimplements the patched `train.py`, `dataset/ddad.py` and `util/loss.py`, and imports only the
+`DepthAnythingV2` network from the Depth-Anything-V2 clone.
+
+```bash
+.venv/bin/python train_pytorch.py ddad_lidar       # = scripts/train_ddad_vits.sh
+.venv-dp2/bin/python train_pytorch.py distill      # = step1 (labels the even half, then trains)
+.venv-dp2/bin/python train_pytorch.py distill_full # = step1b
+.venv-dp2/bin/python train_pytorch.py pie_labels   # = step3
+.venv/bin/python train_pytorch.py pie_finetune     # = step4  [--replay 15000]
+.venv/bin/python train_pytorch.py pie_boxweight    # = step4b [--box-weight 5]
+.venv/bin/python train_pytorch.py train --exp X --train-list A --val-list B --init C   # = scripts/train.sh
+```
+Options `--epochs --bs --lr --workers` override each step's defaults. Steps that make Depth Pro 2 labels need an
+env with both `depth_pro_2` and the training dependencies. The steps run one after another, so nothing waits on
+`logs/`. Differences from the scripts: the 15,000 DDAD replay lines are drawn with Python's `random` (seed 0), not
+`shuf`, and checkpoints are scored with `train.py`'s metrics (written to `results/ddad_val_pytorch.json`), without
+the bootstrap CIs and depth bins of `tools/eval_ddad_da2.py`.
+
 ## Repo layout
 
 ```
 patches/depth_anything_v2_ddad.patch   changes to upstream DA-V2: train.py, dataset/ddad.py, util/loss.py
 scripts/                               setup, downloads, training launchers, pipeline steps
+train_pytorch.py                       the training steps in plain PyTorch (single GPU, one file)
 tools/prepare_ddad.py, ddad_common.py  DDAD preprocessing (no dependency on TRI's dgp library)
 tools/prepare_pie.py                   PIE undistortion, sampling, split, masks
 tools/dp2_pseudolabel*.py              Depth Pro 2 labels (DDAD, PIE)
